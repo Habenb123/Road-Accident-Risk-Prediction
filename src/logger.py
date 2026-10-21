@@ -2,6 +2,7 @@ import logging
 import os
 from datetime import datetime
 
+
 # Create logs directory if it doesn't exist
 LOG_DIR = "logs"
 os.makedirs(LOG_DIR, exist_ok=True)
