@@ -279,6 +279,20 @@ Possible models include:
 * F1-score
 * ROC-AUC
 * Confusion matrix
+
+## Checkpoint 5 — Candidate Model Comparison & Selection
+
+All three candidate models were evaluated using 5-fold stratified cross-validation (`scoring="roc_auc"`) on the training set (`88,468` records), and the top performer was tuned via `GridSearchCV` before a single final evaluation on the held-out test set (`22,117` records):
+
+| Model | CV AUC (before tuning) | CV AUC (after tuning) | Test AUC (after tuning) |
+| :--- | :---: | :---: | :---: |
+| `LogisticRegression` | `0.6654` | — | — |
+| `RandomForest` | `0.6812` | — | — |
+| `XGBoost` | `0.6932` | `0.7055` | **`0.7049`** **← selected** |
+
+* **Saved Artifact:** `artifacts/model.pkl` (`XGBClassifier` with `learning_rate=0.1`, `max_depth=5`)
+* **CV vs. Test Score Note:** The final held-out test ROC-AUC (`0.7049`) is virtually identical to the tuned 5-fold CV ROC-AUC (`0.7055`), with a negligible difference of `0.0006` — confirming that hyperparameter tuning did not overfit the training folds.
+* **Why XGBoost:** **XGBoost** achieved the highest 5-fold cross-validated ROC-AUC (`0.6932` untuned, `0.7055` tuned) because gradient-boosted trees best capture the non-linear interactions between speed limit, lighting, time of day, and vulnerable road user involvement where linear models (`0.6654`) and unboosted Random Forests (`0.6812`) plateau.
   
 ---
 

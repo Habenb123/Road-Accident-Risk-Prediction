@@ -27,5 +27,5 @@ powershell.cmd
 
 # Large datasets
 data/*.csv
+artifacts/*.csv
 models/*.joblib
-
