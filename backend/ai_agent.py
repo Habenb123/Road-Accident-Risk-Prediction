@@ -321,6 +321,58 @@ def analyze_road_location(
         f"Key watch-out: {precautions[0]}"
     )
 
+    # Build compact visual hazard badges for scannable HUD chips
+    hazard_badges: list[dict[str, str]] = []
+    if vru_pct >= 25:
+        hazard_badges.append({
+            "icon": "⚠",
+            "label": f"VRU Blind Spots ({vru_pct:.0f}%)",
+            "tier": "critical" if vru_pct >= 40 else "high",
+            "tip": f"Check mirrors & blind spots — {vru_pct}% of collisions involve cyclists ({bike_pct}%) or motorcycles ({moto_pct}%).",
+        })
+    if dark_pct >= 25:
+        hazard_badges.append({
+            "icon": "☾",
+            "label": f"Night Risk ({dark_pct:.0f}%)",
+            "tier": "critical" if dark_sev >= 20 else "high",
+            "tip": f"{dark_pct}% of collisions happen after dark with a {dark_sev}% severe injury rate.",
+        })
+    if wet_pct >= 15:
+        hazard_badges.append({
+            "icon": "☔",
+            "label": f"Wet Braking ({wet_pct:.0f}%)",
+            "tier": "moderate",
+            "tip": f"Double following distance in rain — {wet_pct}% occurred on wet or slippery pavement.",
+        })
+    if rush_pct >= 28 and peak_hours:
+        hazard_badges.append({
+            "icon": "⏱",
+            "label": f"Peak {peak_hours[0].split('–')[0]}",
+            "tier": "high" if rush_pct >= 38 else "moderate",
+            "tip": f"{rush_pct}% clustered in commuter peaks ({', '.join(peak_hours[:2])}).",
+        })
+    if heavy_pct >= 12:
+        hazard_badges.append({
+            "icon": "⛟",
+            "label": f"HGV/Bus Zones ({heavy_pct:.0f}%)",
+            "tier": "moderate",
+            "tip": f"Avoid bus/HGV blind zones — involved in {heavy_pct}% of incidents here.",
+        })
+    if speed_limit >= 40:
+        hazard_badges.append({
+            "icon": "⚡",
+            "label": f"{speed_limit} mph Corridor",
+            "tier": "critical" if speed_limit >= 50 else "high",
+            "tip": f"Higher-speed corridor ({speed_limit} mph) — anticipate braking zones early.",
+        })
+    if not hazard_badges:
+        hazard_badges.append({
+            "icon": "◈",
+            "label": f"{road_type}",
+            "tier": "low",
+            "tip": f"Standard urban caution on {road_type.lower()} segments.",
+        })
+
     return {
         "road_label": road_label,
         "borough": borough,
@@ -344,6 +396,7 @@ def analyze_road_location(
         },
         "causes": causes[:5],
         "precautions": precautions[:4],
+        "hazard_badges": hazard_badges[:4],
         "xgb_prediction": xgb_pred,
         "agent_briefing": briefing,
     }
@@ -389,6 +442,41 @@ def _call_ollama_chat(model: str, system_prompt: str, user_prompt: str, timeout:
         return None
 
 
+ROAD_DOMAIN_KEYWORDS = {
+    "road", "street", "lane", "junction", "roundabout", "highway", "corridor", "borough", "london",
+    "accident", "accidents", "crash", "crashes", "collision", "collisions", "incident", "incidents",
+    "risk", "risky", "safe", "safety", "danger", "dangerous", "hazard", "severe", "severity", "ksi", "fatal",
+    "cause", "causes", "caused", "why", "reason", "factor", "factors", "driver", "drivers", "driving", "drive",
+    "careful", "watch", "precaution", "precautions", "tip", "tips", "advice", "avoid",
+    "speed", "mph", "limit", "fast", "slow", "brake", "braking", "blind", "mirror",
+    "night", "dark", "darkness", "day", "daylight", "dusk", "dawn", "light", "lighting", "unlit", "visibility",
+    "rain", "raining", "wet", "snow", "fog", "ice", "weather", "surface", "slippery", "dry", "storm",
+    "rush", "peak", "hour", "hours", "time", "morning", "evening", "weekend", "weekday", "traffic", "busy",
+    "car", "cars", "moto", "motorcycle", "motorbike", "scooter", "bike", "bicycle", "cyclist", "pedestrian",
+    "vru", "bus", "truck", "lorry", "hgv", "heavy", "vehicle", "vehicles", "rider", "ride", "walk", "walking",
+    "hotspot", "hotspots", "cluster", "dbscan", "xgb", "xgboost", "shap", "model", "predict", "prediction",
+    "here", "this", "area", "sector", "route", "commute", "crossing", "turn", "turning", "merge",
+}
+
+GREETING_WORDS = {"hi", "hello", "hey", "yo", "help", "start", "menu", "what can you do"}
+
+
+def _check_relevance(message: str) -> str:
+    """Return 'greeting', 'relevant', or 'off_topic'."""
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", message.lower()).strip()
+    if not cleaned:
+        return "off_topic"
+    if cleaned in GREETING_WORDS:
+        return "greeting"
+    tokens = set(cleaned.split())
+    if tokens & ROAD_DOMAIN_KEYWORDS:
+        return "relevant"
+    # Check for UK road names like A40, M25, B100
+    if re.search(r"\b[abm]\d{1,4}\b", cleaned):
+        return "relevant"
+    return "off_topic"
+
+
 def answer_agent_question(
     message: str,
     road_intel: dict[str, Any] | None,
@@ -397,10 +485,37 @@ def answer_agent_question(
 ) -> dict[str, Any]:
     """
     Conversational AI Road Safety Agent powered by local Ollama (no API keys),
-    strictly grounded in real STATS19 history + live XGBoost/TreeSHAP simulations.
-    Falls back cleanly to deterministic telemetry replies if Ollama is offline.
+    strictly grounded in real STATS19 history + live XGBoost/TreeSHAP simulations,
+    with domain relevance guardrails so off-topic prompts are cleanly declined.
     """
     q = message.strip().lower()
+    intent = _check_relevance(message)
+
+    if intent == "off_topic":
+        road_hint = f" about **{road_intel['road_label']}**" if road_intel and road_intel.get("collisions", 0) > 0 else ""
+        return {
+            "reply": (
+                f"I'm the **Road Risk Intelligence Co-Pilot** — I can only answer questions about London road safety, "
+                f"accident causes, risk conditions, and driving precautions{road_hint}.\n"
+                f"Try asking: *\"What caused accidents here?\"* or *\"Is this road safe in the rain at night?\"*"
+            ),
+            "engine": "guardrail",
+            "suggested_questions": [
+                "What caused most accidents here?",
+                "What should I be careful about?",
+                "What if it's raining at night?",
+            ],
+        }
+
+    if intent == "greeting":
+        road_hint = f" I'm currently locked onto **{road_intel['road_label']}**." if road_intel and road_intel.get("collisions", 0) > 0 else " Click any London road on the map to get started."
+        return {
+            "reply": (
+                f"Hello! I'm your **Road Risk Intelligence Co-Pilot** (powered by local Ollama + XGBoost).{road_hint}\n"
+                f"Ask me what caused accidents on a road, what to be careful about, or test scenarios like night/rain/motorcycle risk."
+            ),
+            "engine": "guardrail",
+        }
     if not road_intel or road_intel.get("collisions", 0) == 0:
         return {
             "reply": (
@@ -475,9 +590,10 @@ def answer_agent_question(
 
         system_prompt = (
             "You are the Road Risk Intelligence AI Co-Pilot for Metropolitan London. "
-            "Answer concisely (3-5 bullet points or 1 short paragraph, under 110 words) using ONLY the real STATS19 "
-            "and XGBoost/TreeSHAP telemetry provided below. Clearly explain what caused accidents on this road and "
-            "what the driver/rider should be careful about. Never invent statistics."
+            "If the user's question is NOT about road safety, driving, collisions, weather/lighting, traffic, or this London road, "
+            "politely refuse in 1 sentence and state you only answer London road safety questions. "
+            "Otherwise, be ultra-concise: reply in at most 3 punchy bullet points (under 60 words total) "
+            "using ONLY the real STATS19 and XGBoost/TreeSHAP telemetry provided."
         )
         user_prompt = (
             f"ROAD TELEMETRY:\n"

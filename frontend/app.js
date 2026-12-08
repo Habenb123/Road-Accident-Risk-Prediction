@@ -129,10 +129,9 @@ function initLeafletMap() {
 
   L.control.zoom({ position: "topright" }).addTo(map);
 
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    subdomains: "abcd",
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: "&copy; OpenStreetMap &copy; CARTO · STATS19 DfT",
+    attribution: "&copy; OpenStreetMap contributors · STATS19 DfT",
   }).addTo(map);
 
   state.map = map;
@@ -246,9 +245,7 @@ async function inspectRoadAt(lat, lon, switchToAgentRail = true) {
     fillOpacity: 1,
   }).addTo(state.targetLayer);
 
-  if (switchToAgentRail) {
-    switchRail("agent");
-  }
+  // Keep right rail purely visual; user can open floating drawer or AI Agent page anytime
 
   document.getElementById("road-coords-tag").textContent = `SCANNING ${lat.toFixed(4)}, ${lon.toFixed(4)} ...`;
   document.getElementById("btn-reset-scope").style.display = "inline";
@@ -280,97 +277,138 @@ async function inspectRoadAt(lat, lon, switchToAgentRail = true) {
 }
 
 function renderRoadIntel(intel) {
-  document.getElementById("road-coords-tag").textContent =
-    `SECTOR ${intel.latitude.toFixed(4)}, ${intel.longitude.toFixed(4)} · ${intel.search_radius_m}M RADIUS`;
+  const coordsTxt = `SECTOR ${intel.latitude.toFixed(4)}, ${intel.longitude.toFixed(4)} · ${intel.search_radius_m}M`;
+  document.getElementById("road-coords-tag").textContent = coordsTxt;
   document.getElementById("road-title").textContent = intel.road_label;
   document.getElementById("active-scope-label").textContent = intel.road_label.toUpperCase();
+  document.getElementById("drawer-road-name").textContent = intel.road_label.toUpperCase();
 
-  const riskPill = document.getElementById("road-risk-pill");
+  // Risk pill (shared for compact right rail + full dossier)
+  let riskText = "LOW DATA";
+  let riskColor = "#22e5a0";
   if (intel.xgb_prediction) {
     const lvl = intel.xgb_prediction.risk_level;
     const pct = (intel.xgb_prediction.risk_score * 100).toFixed(1);
     const colorMap = { Low: "#22e5a0", Moderate: "#38bdf8", High: "#f59e0b", Critical: "#f43f5e" };
-    const col = colorMap[lvl] || "#38bdf8";
-    riskPill.textContent = `${pct}% · ${lvl.toUpperCase()}`;
-    riskPill.style.color = col;
-    riskPill.style.borderColor = col;
-  } else {
-    riskPill.textContent = "LOW DATA";
-    riskPill.style.color = "#22e5a0";
-    riskPill.style.borderColor = "#22e5a0";
+    riskColor = colorMap[lvl] || "#38bdf8";
+    riskText = `${pct}% · ${lvl.toUpperCase()}`;
   }
 
-  document.getElementById("rs-total").textContent = fmtNum(intel.collisions);
-  document.getElementById("rs-severe").textContent = `${intel.severe_rate}%`;
-  document.getElementById("rs-speed").textContent = `${intel.dominant_speed_limit} mph`;
-  document.getElementById("rs-peak").textContent = intel.peak_hours?.[0]?.split("–")[0] || "17:00";
+  for (const id of ["road-risk-pill", "dossier-risk"]) {
+    const el = document.getElementById(id);
+    if (el) {
+      el.textContent = riskText;
+      el.style.color = riskColor;
+      el.style.borderColor = riskColor;
+    }
+  }
 
-  // 1. What Caused Accidents Here
+  // Compact visual right-rail meta + scannable hazard chips (no text walls!)
+  const peak = intel.peak_hours?.[0]?.split("–")[0] || "17:00";
+  const metaEl = document.getElementById("compact-road-meta");
+  if (metaEl) {
+    metaEl.textContent = `${fmtNum(intel.collisions)} collisions · ${intel.severe_rate}% KSI · ${intel.dominant_speed_limit} mph · Peak ${peak}`;
+  }
+
+  const chipGrid = document.getElementById("hazard-chip-grid");
+  if (chipGrid) {
+    chipGrid.innerHTML = (intel.hazard_badges || [])
+      .map(
+        (b) => `
+        <span class="hazard-chip tier-${b.tier}" title="${escapeHtml(b.tip)}">
+          <span>${b.icon}</span>
+          <span>${escapeHtml(b.label)}</span>
+        </span>
+      `
+      )
+      .join("");
+  }
+
+  // Sync full-page AI Co-Pilot Dossier
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+  setText("dossier-coords", coordsTxt);
+  setText("dossier-title", intel.road_label);
+  setText("ds-total", fmtNum(intel.collisions));
+  setText("ds-severe", `${intel.severe_rate}%`);
+  setText("ds-speed", `${intel.dominant_speed_limit} mph`);
+  setText("ds-peak", peak);
+
   const causesEl = document.getElementById("road-causes-list");
-  causesEl.innerHTML = (intel.causes || [])
-    .slice(0, 4)
-    .map((c) => {
-      const col = TIER_COLOR[c.severity] || "#38bdf8";
-      return `
-        <div class="cause-item">
-          <div class="cause-top">
-            <span>${escapeHtml(c.title)}</span>
-            <span style="color:${col};font-weight:600;">${c.share_pct}%</span>
+  if (causesEl) {
+    causesEl.innerHTML = (intel.causes || [])
+      .slice(0, 4)
+      .map((c) => {
+        const col = TIER_COLOR[c.severity] || "#38bdf8";
+        return `
+          <div class="cause-item">
+            <div class="cause-top">
+              <span>${escapeHtml(c.title)}</span>
+              <span style="color:${col};font-weight:600;">${c.share_pct}%</span>
+            </div>
+            <div class="cause-bar-track">
+              <div class="cause-bar-fill" style="width:${Math.min(100, c.share_pct)}%;background:${col};box-shadow:0 0 6px ${col};"></div>
+            </div>
+            <div class="cause-detail">${escapeHtml(c.detail)}</div>
           </div>
-          <div class="cause-bar-track">
-            <div class="cause-bar-fill" style="width:${Math.min(100, c.share_pct)}%;background:${col};box-shadow:0 0 6px ${col};"></div>
-          </div>
-          <div class="cause-detail">${escapeHtml(c.detail)}</div>
-        </div>
-      `;
-    })
-    .join("");
+        `;
+      })
+      .join("");
+  }
 
-  // 2. What to Be Careful About
   const precEl = document.getElementById("road-precautions-list");
-  precEl.innerHTML = (intel.precautions || [])
-    .map((p) => `<li>${escapeHtml(p)}</li>`)
-    .join("");
+  if (precEl) {
+    precEl.innerHTML = (intel.precautions || []).map((p) => `<li>${escapeHtml(p)}</li>`).join("");
+  }
 
-  // 3. Auto-briefing from AI Road Safety Agent
-  const msgBox = document.getElementById("agent-messages");
-  msgBox.innerHTML = "";
+  // Sync initial AI briefing into both floating drawer & full-page AI workspace
+  for (const id of ["agent-messages", "drawer-messages"]) {
+    const box = document.getElementById(id);
+    if (box) box.innerHTML = "";
+  }
   appendAgentMessage("bot", intel.agent_briefing);
 }
 
 /* ==========================================================================
-   AI ROAD SAFETY AGENT CHAT
+   AI ROAD SAFETY AGENT CHAT (SYNCED BETWEEN FLOATING DRAWER & FULL PAGE)
    ========================================================================== */
 function appendAgentMessage(role, text) {
-  const msgBox = document.getElementById("agent-messages");
-  const div = document.createElement("div");
-  div.className = `agent-msg ${role}`;
-  div.innerHTML = role === "bot" ? formatBotMarkdown(text) : escapeHtml(text);
-  msgBox.appendChild(div);
-  msgBox.scrollTop = msgBox.scrollHeight;
+  for (const id of ["agent-messages", "drawer-messages"]) {
+    const msgBox = document.getElementById(id);
+    if (!msgBox) continue;
+    const div = document.createElement("div");
+    div.className = `agent-msg ${role}`;
+    div.innerHTML = role === "bot" ? formatBotMarkdown(text) : escapeHtml(text);
+    msgBox.appendChild(div);
+    msgBox.scrollTop = msgBox.scrollHeight;
+  }
 }
 
 function bindAgentChat() {
-  const form = document.getElementById("agent-chat-form");
-  const input = document.getElementById("agent-input");
-
-  const sendQuestion = async (question) => {
+  const sendQuestion = async (question, inputEl) => {
     const q = question.trim();
     if (!q) return;
     appendAgentMessage("user", q);
-    input.value = "";
+    if (inputEl) inputEl.value = "";
 
     const modelSel = document.getElementById("ollama-model-select");
     const chosenModel = modelSel?.value || null;
-    const msgBox = document.getElementById("agent-messages");
-    const thinking = document.createElement("div");
-    thinking.className = "agent-msg bot";
-    thinking.style.opacity = "0.7";
-    thinking.textContent = chosenModel
-      ? `Querying local Ollama (${chosenModel}) + XGBoost...`
-      : "Running XGBoost + STATS19 analysis...";
-    msgBox.appendChild(thinking);
-    msgBox.scrollTop = msgBox.scrollHeight;
+    const thinkingEls = [];
+    for (const id of ["agent-messages", "drawer-messages"]) {
+      const box = document.getElementById(id);
+      if (!box) continue;
+      const t = document.createElement("div");
+      t.className = "agent-msg bot";
+      t.style.opacity = "0.65";
+      t.textContent = chosenModel
+        ? `Querying Ollama (${chosenModel}) + XGBoost...`
+        : "Running XGBoost + STATS19 analysis...";
+      box.appendChild(t);
+      box.scrollTop = box.scrollHeight;
+      thinkingEls.push(t);
+    }
 
     try {
       const res = await fetchJson("/api/v1/agent/chat", {
@@ -384,21 +422,39 @@ function bindAgentChat() {
           model: chosenModel,
         }),
       });
-      thinking.remove();
+      thinkingEls.forEach((el) => el.remove());
       appendAgentMessage("bot", res.reply);
     } catch (err) {
-      thinking.remove();
+      thinkingEls.forEach((el) => el.remove());
       appendAgentMessage("bot", "Unable to reach the AI Road Safety Agent endpoint right now.");
     }
   };
 
-  form.addEventListener("submit", (e) => {
+  const fullForm = document.getElementById("agent-chat-form");
+  const fullInput = document.getElementById("agent-input");
+  fullForm?.addEventListener("submit", (e) => {
     e.preventDefault();
-    sendQuestion(input.value);
+    sendQuestion(fullInput.value, fullInput);
+  });
+
+  const drawerForm = document.getElementById("drawer-chat-form");
+  const drawerInput = document.getElementById("drawer-input");
+  drawerForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendQuestion(drawerInput.value, drawerInput);
   });
 
   document.querySelectorAll(".agent-chip").forEach((chip) => {
-    chip.addEventListener("click", () => sendQuestion(chip.dataset.q));
+    chip.addEventListener("click", () => sendQuestion(chip.dataset.q, null));
+  });
+
+  // Floating drawer controls
+  const drawer = document.getElementById("ai-drawer");
+  document.getElementById("btn-toggle-drawer")?.addEventListener("click", () => {
+    drawer?.classList.toggle("open");
+  });
+  document.getElementById("btn-close-drawer")?.addEventListener("click", () => {
+    drawer?.classList.remove("open");
   });
 }
 
@@ -866,31 +922,26 @@ function renderModelIntel() {
 /* ==========================================================================
    NAVIGATION & FILTER CONTROLS
    ========================================================================== */
-function switchRail(mode) {
-  state.railMode = mode;
-  document.querySelectorAll(".rail-mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.rail === mode));
-  document.querySelectorAll(".rail-pane").forEach((p) => p.classList.toggle("active", p.id === `rail-${mode}`));
+function switchView(target) {
+  state.view = target;
+  document.querySelectorAll(".side-btn").forEach((t) => t.classList.toggle("active", t.dataset.view === target));
+  document.querySelectorAll(".view-section").forEach((s) => s.classList.toggle("active", s.id === `view-${target}`));
+  if (target === "command" && state.map) {
+    setTimeout(() => state.map.invalidateSize(), 60);
+  }
 }
 
 function bindNavigation() {
-  const switchView = (target) => {
-    state.view = target;
-    document.querySelectorAll(".nav-tab").forEach((t) => t.classList.toggle("active", t.dataset.view === target));
-    document.querySelectorAll(".view-section").forEach((s) => s.classList.toggle("active", s.id === `view-${target}`));
-    if (target === "command" && state.map) {
-      setTimeout(() => state.map.invalidateSize(), 60);
-    }
-  };
-
-  document.querySelectorAll(".nav-tab").forEach((tab) => {
-    tab.addEventListener("click", () => switchView(tab.dataset.view));
+  document.querySelectorAll(".side-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
 
-  document.querySelectorAll(".rail-mode-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchRail(btn.dataset.rail));
+  document.getElementById("btn-open-predictor")?.addEventListener("click", () => switchView("predictor"));
+  document.getElementById("btn-expand-agent")?.addEventListener("click", () => {
+    document.getElementById("ai-drawer")?.classList.remove("open");
+    switchView("agent");
   });
-
-  document.getElementById("btn-open-predictor").addEventListener("click", () => switchView("predictor"));
+  document.getElementById("btn-pick-on-map")?.addEventListener("click", () => switchView("command"));
 }
 
 function bindFilters() {

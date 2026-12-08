@@ -11,192 +11,166 @@
   <link rel="stylesheet" href="/assets/styles.css" />
 </head>
 <body>
-  <div class="hud-shell">
-    <!-- TOP BAR -->
-    <header class="hud-topbar">
-      <div class="brand-group">
+  <div class="app-frame">
+    <!-- ====================================================================
+         SLIM LEFT TACTICAL NAVIGATION SIDEBAR
+         ==================================================================== -->
+    <aside class="side-rail">
+      <div class="side-brand" title="Road Risk Intelligence — Met London">
         <span class="brand-pulse" id="api-status-dot"></span>
-        <div>
-          <div class="brand-title">ROAD RISK INTELLIGENCE</div>
-          <div class="brand-sub" id="scope-subtitle">CLICK ANY LONDON ROAD TO INSPECT ACCIDENT CAUSES, PRECAUTIONS &amp; AI BRIEFING</div>
-        </div>
+        <span class="side-brand-code">RRI</span>
       </div>
 
-      <div class="topbar-controls">
-        <div class="filter-group" id="year-filter-group">
-          <button class="pill-btn active" data-year="ALL">ALL</button>
-          <button class="pill-btn" data-year="2021">2021</button>
-          <button class="pill-btn" data-year="2022">2022</button>
-          <button class="pill-btn" data-year="2023">2023</button>
-          <button class="pill-btn" data-year="2024">2024</button>
-          <button class="pill-btn" data-year="2025">2025</button>
-        </div>
+      <nav class="side-nav">
+        <button class="side-btn active" data-view="command" title="Tactical Command Map">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"></polygon>
+            <line x1="9" y1="3" x2="9" y2="18"></line>
+            <line x1="15" y1="6" x2="15" y2="21"></line>
+          </svg>
+          <span>MAP</span>
+        </button>
 
-        <nav class="nav-tabs">
-          <button class="nav-tab active" data-view="command">[ COMMAND MAP ]</button>
-          <button class="nav-tab" data-view="predictor">[ SIMULATOR ]</button>
-          <button class="nav-tab" data-view="intel">[ MODEL INTEL ]</button>
-        </nav>
+        <button class="side-btn" data-view="agent" title="AI Road Safety Co-Pilot (Ollama)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            <circle cx="9" cy="10" r="1" fill="currentColor"></circle>
+            <circle cx="15" cy="10" r="1" fill="currentColor"></circle>
+          </svg>
+          <span>AI AGENT</span>
+        </button>
+
+        <button class="side-btn" data-view="predictor" title="XGBoost Risk Simulator">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path>
+          </svg>
+          <span>SIM</span>
+        </button>
+
+        <button class="side-btn" data-view="intel" title="Model Benchmarks & DBSCAN">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <line x1="18" y1="20" x2="18" y2="10"></line>
+            <line x1="12" y1="20" x2="12" y2="4"></line>
+            <line x1="6" y1="20" x2="6" y2="14"></line>
+          </svg>
+          <span>INTEL</span>
+        </button>
+      </nav>
+
+      <div class="side-footer" title="Local Ollama Status">
+        <span class="side-ollama-dot" id="side-ollama-dot"></span>
+        <span class="side-footer-lbl">LLM</span>
       </div>
-    </header>
+    </aside>
 
     <!-- ====================================================================
-         VIEW 1: COMMAND MAP + ROAD INTEL & AI SAFETY AGENT
+         MAIN WORKSPACE AREA
          ==================================================================== -->
-    <section id="view-command" class="view-section active">
-      <div class="command-board">
-        <!-- LEFT / CENTER FULL INTERACTIVE STREET MAP STAGE -->
-        <div class="map-stage">
-          <!-- Full Zoomable Dark-Tactical Street Map -->
-          <div id="london-leaflet-map" class="leaflet-hud-map"></div>
-
-          <!-- Top-Left Floating Panel: [ DBSCAN HOTSPOTS ] -->
-          <aside class="hud-panel hotspots-overlay">
-            <span class="hud-corner-tr"></span>
-            <span class="hud-corner-bl"></span>
-            <div class="hud-header">
-              <div class="hud-title"><span>[</span> DBSCAN HOTSPOTS <span>]</span></div>
-              <button class="hud-icon-btn" id="btn-open-predictor" title="Open Risk Simulator">+</button>
-            </div>
-            <div class="hotspot-list" id="hotspot-list"></div>
-            <div class="scope-reset-bar">
-              <span id="active-scope-label">CLICK ANY ROAD ON MAP</span>
-              <button class="reset-link" id="btn-reset-scope" style="display:none;">RESET VIEW</button>
-            </div>
-          </aside>
-
-          <!-- Top-Center Subtle Prompt Pill -->
-          <div class="map-hint-pill" id="map-hint-pill">
-            <span class="hint-dot"></span>
-            ZOOM &amp; CLICK ANY ROAD TO DIAGNOSE ACCIDENT CAUSES + AI ADVICE
-          </div>
-
-          <!-- Bottom-Left Risk Tier Scale & Layer Toggles -->
-          <div class="legend-overlay">
-            <div class="scale-bar-wrap">
-              <div class="scale-track"></div>
-              <div class="scale-ticks">
-                <span>100%</span>
-                <span>75%</span>
-                <span>50%</span>
-                <span>25%</span>
-              </div>
-            </div>
-            <div class="legend-items" id="legend-toggles">
-              <button class="legend-item" data-tier="critical">
-                <span class="legend-dot" style="background: var(--crimson); box-shadow: 0 0 7px var(--crimson);"></span>
-                Critical
-              </button>
-              <button class="legend-item" data-tier="high">
-                <span class="legend-dot" style="background: var(--amber); box-shadow: 0 0 7px var(--amber);"></span>
-                High Risk
-              </button>
-              <button class="legend-item" data-tier="moderate">
-                <span class="legend-dot" style="background: var(--cyan); box-shadow: 0 0 7px var(--cyan);"></span>
-                Moderate
-              </button>
-              <button class="legend-item" data-tier="low">
-                <span class="legend-dot" style="background: var(--mint); box-shadow: 0 0 7px var(--mint);"></span>
-                Low Risk
-              </button>
-            </div>
-          </div>
-
-          <!-- Bottom-Right of Map: 4 Mini Circular Gauges -->
-          <div class="gauges-overlay" id="mini-gauges"></div>
-
-          <!-- Bottom Telemetry Status Bar -->
-          <div class="hud-panel telemetry-bar" id="telemetry-bar">
-            <span class="hud-corner-tr"></span>
-            <span class="hud-corner-bl"></span>
-          </div>
+    <div class="main-area">
+      <!-- Slim Context Topbar -->
+      <header class="hud-topbar">
+        <div class="brand-group">
+          <div class="brand-title">ROAD RISK INTELLIGENCE</div>
+          <div class="brand-sub" id="scope-subtitle">MET LONDON · CLICK ANY ROAD FOR CAUSES, PRECAUTIONS &amp; AI BRIEFING</div>
         </div>
 
-        <!-- RIGHT RAIL: SWITCHABLE BETWEEN [ ROAD INTEL & AI ] AND [ ANALYTICS ] -->
-        <aside class="right-rail">
-          <div class="rail-mode-bar">
-            <button class="rail-mode-btn active" data-rail="agent">[ ROAD INTEL &amp; AI AGENT ]</button>
-            <button class="rail-mode-btn" data-rail="analytics">[ CITY ANALYTICS ]</button>
+        <div class="topbar-controls">
+          <div class="filter-group" id="year-filter-group">
+            <button class="pill-btn active" data-year="ALL">ALL</button>
+            <button class="pill-btn" data-year="2021">2021</button>
+            <button class="pill-btn" data-year="2022">2022</button>
+            <button class="pill-btn" data-year="2023">2023</button>
+            <button class="pill-btn" data-year="2024">2024</button>
+            <button class="pill-btn" data-year="2025">2025</button>
           </div>
+        </div>
+      </header>
 
-          <!-- RAIL TAB A: CLICKED ROAD CAUSES, PRECAUTIONS & AI AGENT -->
-          <div id="rail-agent" class="rail-pane active">
-            <!-- Clicked Road Summary Card -->
-            <div class="hud-panel road-summary-card">
+      <!-- ==================================================================
+           PAGE 1: COMMAND MAP (VISUAL-FIRST HUD + FLOATING AI DRAWER)
+           ================================================================== -->
+      <section id="view-command" class="view-section active">
+        <div class="command-board">
+          <!-- LEFT / CENTER FULL INTERACTIVE STREET MAP -->
+          <div class="map-stage">
+            <div id="london-leaflet-map" class="leaflet-hud-map"></div>
+
+            <!-- Top-Left Floating Panel: [ DBSCAN HOTSPOTS ] -->
+            <aside class="hud-panel hotspots-overlay">
               <span class="hud-corner-tr"></span>
               <span class="hud-corner-bl"></span>
-              <div class="road-summary-top">
+              <div class="hud-header">
+                <div class="hud-title"><span>[</span> DBSCAN HOTSPOTS <span>]</span></div>
+                <button class="hud-icon-btn" id="btn-open-predictor" title="Open Risk Simulator">+</button>
+              </div>
+              <div class="hotspot-list" id="hotspot-list"></div>
+              <div class="scope-reset-bar">
+                <span id="active-scope-label">CLICK ANY ROAD ON MAP</span>
+                <button class="reset-link" id="btn-reset-scope" style="display:none;">RESET</button>
+              </div>
+            </aside>
+
+            <!-- Bottom-Left Risk Tier Scale -->
+            <div class="legend-overlay">
+              <div class="scale-bar-wrap">
+                <div class="scale-track"></div>
+                <div class="scale-ticks">
+                  <span>100%</span>
+                  <span>75%</span>
+                  <span>50%</span>
+                  <span>25%</span>
+                </div>
+              </div>
+              <div class="legend-items" id="legend-toggles">
+                <button class="legend-item" data-tier="critical">
+                  <span class="legend-dot" style="background: var(--crimson); box-shadow: 0 0 7px var(--crimson);"></span>
+                  Critical
+                </button>
+                <button class="legend-item" data-tier="high">
+                  <span class="legend-dot" style="background: var(--amber); box-shadow: 0 0 7px var(--amber);"></span>
+                  High Risk
+                </button>
+                <button class="legend-item" data-tier="moderate">
+                  <span class="legend-dot" style="background: var(--cyan); box-shadow: 0 0 7px var(--cyan);"></span>
+                  Moderate
+                </button>
+                <button class="legend-item" data-tier="low">
+                  <span class="legend-dot" style="background: var(--mint); box-shadow: 0 0 7px var(--mint);"></span>
+                  Low Risk
+                </button>
+              </div>
+            </div>
+
+            <!-- 4 Mini Circular Gauges -->
+            <div class="gauges-overlay" id="mini-gauges"></div>
+
+            <!-- Bottom Telemetry Bar -->
+            <div class="hud-panel telemetry-bar" id="telemetry-bar">
+              <span class="hud-corner-tr"></span>
+              <span class="hud-corner-bl"></span>
+            </div>
+          </div>
+
+          <!-- RIGHT RAIL: PURELY VISUAL, SCANNABLE HUD (NO TEXT WALLS) -->
+          <aside class="right-rail">
+            <!-- 1. Compact Selected Road Header + Visual Hazard Chips -->
+            <div class="hud-panel compact-road-card">
+              <span class="hud-corner-tr"></span>
+              <span class="hud-corner-bl"></span>
+              <div class="road-summary-top" style="margin-bottom:6px;">
                 <div>
-                  <div class="road-tag" id="road-coords-tag">SCANNING SECTOR...</div>
-                  <div class="road-title" id="road-title">Select a Road on the Map</div>
+                  <div class="road-tag" id="road-coords-tag">SELECTED ROAD</div>
+                  <div class="road-title" id="road-title">Click any road...</div>
                 </div>
                 <div class="road-risk-pill" id="road-risk-pill">--</div>
               </div>
-              <div class="road-stat-strip" id="road-stat-strip">
-                <div><span class="rs-lbl">COLLISIONS</span><strong id="rs-total">--</strong></div>
-                <div><span class="rs-lbl">SEVERE KSI</span><strong id="rs-severe">--</strong></div>
-                <div><span class="rs-lbl">SPEED</span><strong id="rs-speed">--</strong></div>
-                <div><span class="rs-lbl">PEAK</span><strong id="rs-peak">--</strong></div>
-              </div>
+              <div class="compact-road-meta" id="compact-road-meta">-- collisions · --% KSI · -- mph</div>
+              <div class="hazard-chip-grid" id="hazard-chip-grid"></div>
             </div>
 
-            <!-- What Caused Accidents Here -->
-            <div class="hud-panel intel-block">
-              <span class="hud-corner-tr"></span>
-              <span class="hud-corner-bl"></span>
-              <div class="hud-header" style="margin-bottom: 8px;">
-                <div class="hud-title"><span>[</span> WHAT CAUSED ACCIDENTS HERE <span>]</span></div>
-              </div>
-              <div class="cause-list" id="road-causes-list"></div>
-            </div>
-
-            <!-- What to Be Careful About -->
-            <div class="hud-panel intel-block">
-              <span class="hud-corner-tr"></span>
-              <span class="hud-corner-bl"></span>
-              <div class="hud-header" style="margin-bottom: 8px;">
-                <div class="hud-title"><span>[</span> WHAT TO BE CAREFUL ABOUT <span>]</span></div>
-              </div>
-              <ul class="precaution-list" id="road-precautions-list"></ul>
-            </div>
-
-            <!-- Interactive AI Road Safety Agent -->
-            <div class="hud-panel agent-box">
-              <span class="hud-corner-tr"></span>
-              <span class="hud-corner-bl"></span>
-              <div class="hud-header" style="margin-bottom: 6px;">
-                <div class="hud-title"><span>[</span> AI ROAD SAFETY AGENT <span>]</span></div>
-                <select id="ollama-model-select" class="agent-model-select" title="Local Ollama Model">
-                  <option value="">OLLAMA · AUTO</option>
-                </select>
-              </div>
-
-              <div class="agent-messages" id="agent-messages"></div>
-
-              <div class="agent-chips" id="agent-chips">
-                <button class="agent-chip" data-q="What caused most accidents here?">Causes?</button>
-                <button class="agent-chip" data-q="What should I be careful about?">Precautions?</button>
-                <button class="agent-chip" data-q="What if it's raining at night?">Rainy night?</button>
-                <button class="agent-chip" data-q="Is this road risky on a motorcycle?">Motorcycle?</button>
-              </div>
-
-              <form class="agent-input-row" id="agent-chat-form">
-                <input
-                  type="text"
-                  id="agent-input"
-                  class="hud-input agent-input"
-                  placeholder="Ask AI about this road (e.g. 'Safe at night in rain?')..."
-                  autocomplete="off"
-                />
-                <button type="submit" class="agent-send-btn">ASK</button>
-              </form>
-            </div>
-          </div>
-
-          <!-- RAIL TAB B: ORIGINAL CITY ANALYTICS (Radial Ring, Sparklines, Activity) -->
-          <div id="rail-analytics" class="rail-pane">
+            <!-- 2. Radial Segmented Ring (Matches Reference [ DATA USED ]) -->
             <div class="radial-card">
-              <div class="hud-header">
+              <div class="hud-header" style="margin-bottom:4px;">
                 <div class="hud-title"><span>[</span> RISK DRIVERS <span>]</span></div>
                 <div class="mini-tabs" id="radial-mode-tabs">
                   <button class="mini-tab active" data-dist="road_type">Road</button>
@@ -205,12 +179,13 @@
                 </div>
               </div>
               <div class="radial-wrap">
-                <svg id="radial-ring-svg" viewBox="0 0 360 250"></svg>
+                <svg id="radial-ring-svg" viewBox="0 0 360 225"></svg>
               </div>
             </div>
 
+            <!-- 3. Global Statistics KPIs + Sparklines -->
             <div>
-              <div class="hud-header">
+              <div class="hud-header" style="margin-bottom:6px;">
                 <div class="hud-title"><span>[</span> GLOBAL STATISTICS <span>]</span></div>
               </div>
               <div class="kpi-grid">
@@ -220,7 +195,7 @@
                     <span class="kpi-number" id="kpi-total">--</span>
                     <span class="kpi-delta" id="kpi-total-delta">--</span>
                   </div>
-                  <svg class="sparkline-svg" id="spark-total" viewBox="0 0 160 44" preserveAspectRatio="none"></svg>
+                  <svg class="sparkline-svg" id="spark-total" viewBox="0 0 160 40" preserveAspectRatio="none"></svg>
                 </div>
                 <div class="kpi-box">
                   <div class="kpi-label">Severe (KSI)</div>
@@ -228,216 +203,311 @@
                     <span class="kpi-number" id="kpi-severe">--</span>
                     <span class="kpi-delta" id="kpi-severe-delta">--</span>
                   </div>
-                  <svg class="sparkline-svg" id="spark-severe" viewBox="0 0 160 44" preserveAspectRatio="none"></svg>
+                  <svg class="sparkline-svg" id="spark-severe" viewBox="0 0 160 40" preserveAspectRatio="none"></svg>
                 </div>
               </div>
             </div>
 
+            <!-- 4. Neon-Mint Activity Line Chart -->
             <div class="hud-panel activity-panel">
               <span class="hud-corner-tr"></span>
               <span class="hud-corner-bl"></span>
-              <div class="hud-header">
+              <div class="hud-header" style="margin-bottom:4px;">
                 <div class="hud-title"><span>[</span> ACTIVITY <span>]</span></div>
                 <div class="mini-tabs" id="activity-mode-tabs">
                   <button class="mini-tab active" data-mode="hourly">Hourly</button>
                   <button class="mini-tab" data-mode="yearly">Yearly</button>
                 </div>
               </div>
-              <svg id="activity-chart-svg" viewBox="0 0 360 155"></svg>
+              <svg id="activity-chart-svg" viewBox="0 0 360 138"></svg>
             </div>
-          </div>
-        </aside>
-      </div>
-    </section>
+          </aside>
+        </div>
 
-    <!-- ====================================================================
-         VIEW 2: LIVE XGBOOST RISK SIMULATOR & SHAP EXPLAINER
-         ==================================================================== -->
-    <section id="view-predictor" class="view-section">
-      <div class="predictor-grid">
-        <div class="hud-panel predictor-card">
+        <!-- FLOATING AI CO-PILOT LAUNCHER + SLIDE-UP DRAWER -->
+        <button class="fab-ai-btn" id="btn-toggle-drawer">
+          <span class="brand-pulse"></span>
+          <span>[ AI CO-PILOT ]</span>
+        </button>
+
+        <div class="hud-panel ai-drawer" id="ai-drawer">
           <span class="hud-corner-tr"></span>
           <span class="hud-corner-bl"></span>
-          <div class="hud-header">
-            <div class="hud-title"><span>[</span> SCENARIO PARAMETERS · XGBOOST LIVE <span>]</span></div>
+          <div class="hud-header" style="margin-bottom:8px;">
+            <div class="hud-title"><span>[</span> AI CO-PILOT · <span id="drawer-road-name">LONDON</span> <span>]</span></div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="mini-tab" id="btn-expand-agent" title="Open Full AI Page">EXPAND ↗</button>
+              <button class="hud-icon-btn" id="btn-close-drawer" title="Close">×</button>
+            </div>
           </div>
-
-          <div class="preset-row">
-            <button class="preset-btn" data-preset="night_moto">Preset: Night Motorcycle (50mph)</button>
-            <button class="preset-btn" data-preset="rush_cycle">Preset: Rush-Hour Cyclist (30mph)</button>
-            <button class="preset-btn" data-preset="day_dry">Preset: Daylight Dry Urban (20mph)</button>
+          <div class="agent-messages" id="drawer-messages" style="max-height:220px;"></div>
+          <div class="agent-chips">
+            <button class="agent-chip" data-q="What caused most accidents here?">Causes?</button>
+            <button class="agent-chip" data-q="What should I be careful about?">Precautions?</button>
+            <button class="agent-chip" data-q="What if it's raining at night?">Rainy night?</button>
+            <button class="agent-chip" data-q="Is it risky on a motorcycle?">Motorcycle?</button>
           </div>
-
-          <form id="predict-form">
-            <div class="form-grid">
-              <div class="field">
-                <label>Latitude (London)</label>
-                <input class="hud-input" type="number" step="0.0001" id="in-lat" value="51.5135" />
-              </div>
-              <div class="field">
-                <label>Longitude (London)</label>
-                <input class="hud-input" type="number" step="0.0001" id="in-lon" value="-0.1312" />
-              </div>
-              <div class="field">
-                <label>Speed Limit (mph)</label>
-                <select class="hud-select" id="in-speed">
-                  <option value="20">20 mph</option>
-                  <option value="30" selected>30 mph</option>
-                  <option value="40">40 mph</option>
-                  <option value="50">50 mph</option>
-                  <option value="60">60 mph</option>
-                  <option value="70">70 mph</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Hour of Day (<span id="hour-display">18:00</span>)</label>
-                <input class="hud-input" type="range" min="0" max="23" id="in-hour" value="18" />
-              </div>
-              <div class="field">
-                <label>Road Type</label>
-                <select class="hud-select" id="in-road">
-                  <option value="Single carriageway">Single carriageway</option>
-                  <option value="Dual carriageway">Dual carriageway</option>
-                  <option value="Roundabout">Roundabout</option>
-                  <option value="One way street">One way street</option>
-                  <option value="Slip road">Slip road</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Light Condition</label>
-                <select class="hud-select" id="in-light">
-                  <option value="Daylight">Daylight</option>
-                  <option value="Darkness - lights lit" selected>Darkness - lights lit</option>
-                  <option value="Darkness - lights unlit">Darkness - lights unlit</option>
-                  <option value="Darkness - no lighting">Darkness - no lighting</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Weather</label>
-                <select class="hud-select" id="in-weather">
-                  <option value="Fine (no high winds)">Fine (no high winds)</option>
-                  <option value="Raining (no high winds)">Raining (no high winds)</option>
-                  <option value="Raining + high winds">Raining + high winds</option>
-                  <option value="Fog or mist">Fog or mist</option>
-                  <option value="Snowing (no high winds)">Snowing (no high winds)</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Road Surface</label>
-                <select class="hud-select" id="in-surface">
-                  <option value="Dry">Dry</option>
-                  <option value="Wet or damp">Wet or damp</option>
-                  <option value="Frost or ice">Frost or ice</option>
-                  <option value="Flood over 3cm">Flood over 3cm</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Day of Week</label>
-                <select class="hud-select" id="in-day">
-                  <option value="Monday">Monday</option>
-                  <option value="Tuesday">Tuesday</option>
-                  <option value="Wednesday">Wednesday</option>
-                  <option value="Thursday">Thursday</option>
-                  <option value="Friday" selected>Friday</option>
-                  <option value="Saturday">Saturday</option>
-                  <option value="Sunday">Sunday</option>
-                </select>
-              </div>
-              <div class="field">
-                <label>Vehicles Involved</label>
-                <input class="hud-input" type="number" min="1" max="12" id="in-vehicles" value="2" />
-              </div>
-            </div>
-
-            <div class="field" style="margin-top: 12px;">
-              <label>Road User Involvement (VRU &amp; Fleet)</label>
-              <div class="toggle-grid">
-                <label class="toggle-chip"><input type="checkbox" id="in-moto" /> Motorcycle (VRU)</label>
-                <label class="toggle-chip"><input type="checkbox" id="in-bike" /> Bicycle (VRU)</label>
-                <label class="toggle-chip"><input type="checkbox" id="in-car" checked /> Passenger Car</label>
-                <label class="toggle-chip"><input type="checkbox" id="in-heavy" /> Heavy Vehicle (HGV/Bus)</label>
-              </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-              <button type="submit" class="hud-cta" id="btn-run-predict">EXECUTE RISK INFERENCE</button>
-            </div>
+          <form class="agent-input-row" id="drawer-chat-form">
+            <input type="text" id="drawer-input" class="hud-input agent-input" placeholder="Ask Ollama about this road..." autocomplete="off" />
+            <button type="submit" class="agent-send-btn">ASK</button>
           </form>
         </div>
+      </section>
 
-        <div class="hud-panel predictor-card">
-          <span class="hud-corner-tr"></span>
-          <span class="hud-corner-bl"></span>
-          <div class="hud-header">
-            <div class="hud-title"><span>[</span> SEVERITY PROBABILITY &amp; TREESHAP <span>]</span></div>
+      <!-- ==================================================================
+           PAGE 2: DEDICATED AI ROAD SAFETY CO-PILOT WORKSPACE (OLLAMA)
+           ================================================================== -->
+      <section id="view-agent" class="view-section">
+        <div class="agent-workspace">
+          <!-- Left Dossier: Selected Road Causes & Precautions -->
+          <div class="hud-panel dossier-col">
+            <span class="hud-corner-tr"></span>
+            <span class="hud-corner-bl"></span>
+            <div class="hud-header">
+              <div class="hud-title"><span>[</span> LOCKED ROAD DOSSIER <span>]</span></div>
+              <button class="mini-tab" id="btn-pick-on-map">PICK ON MAP ←</button>
+            </div>
+
+            <div class="road-summary-top">
+              <div>
+                <div class="road-tag" id="dossier-coords">--</div>
+                <div class="road-title" id="dossier-title">Select a Road on Map</div>
+              </div>
+              <div class="road-risk-pill" id="dossier-risk">--</div>
+            </div>
+
+            <div class="road-stat-strip">
+              <div><span class="rs-lbl">COLLISIONS</span><strong id="ds-total">--</strong></div>
+              <div><span class="rs-lbl">SEVERE KSI</span><strong id="ds-severe">--</strong></div>
+              <div><span class="rs-lbl">SPEED</span><strong id="ds-speed">--</strong></div>
+              <div><span class="rs-lbl">PEAK</span><strong id="ds-peak">--</strong></div>
+            </div>
+
+            <div class="dossier-section-title">[ WHAT CAUSED ACCIDENTS HERE ]</div>
+            <div class="cause-list" id="road-causes-list"></div>
+
+            <div class="dossier-section-title">[ WHAT TO BE CAREFUL ABOUT ]</div>
+            <ul class="precaution-list" id="road-precautions-list"></ul>
           </div>
 
-          <div class="result-hero">
-            <div class="big-gauge">
-              <svg viewBox="0 0 126 126">
-                <circle cx="63" cy="63" r="52" fill="none" stroke="rgba(56,189,248,0.14)" stroke-width="8"></circle>
-                <circle id="pred-gauge-arc" cx="63" cy="63" r="52" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7"></circle>
-              </svg>
-              <div class="big-gauge-center">
-                <div class="big-score" id="pred-score-pct">--%</div>
-                <div class="big-sub">KSI PROB</div>
+          <!-- Right Column: Spacious Ollama Chat -->
+          <div class="hud-panel chat-col">
+            <span class="hud-corner-tr"></span>
+            <span class="hud-corner-bl"></span>
+            <div class="hud-header">
+              <div class="hud-title"><span>[</span> OLLAMA AI ROAD SAFETY AGENT <span>]</span></div>
+              <select id="ollama-model-select" class="agent-model-select" title="Local Ollama Model">
+                <option value="">OLLAMA · AUTO</option>
+              </select>
+            </div>
+
+            <div class="agent-messages full-chat-messages" id="agent-messages"></div>
+
+            <div class="agent-chips">
+              <button class="agent-chip" data-q="What caused most accidents here?">What caused accidents here?</button>
+              <button class="agent-chip" data-q="What should I be careful about?">What should I be careful about?</button>
+              <button class="agent-chip" data-q="What if it's raining at night?">Rainy night simulation</button>
+              <button class="agent-chip" data-q="Is this road risky on a motorcycle at 50 mph?">Motorcycle at 50 mph</button>
+              <button class="agent-chip" data-q="What are the safest hours to drive here?">Safest hours?</button>
+            </div>
+
+            <form class="agent-input-row" id="agent-chat-form">
+              <input type="text" id="agent-input" class="hud-input agent-input" placeholder="Ask your local Ollama model anything about this road..." autocomplete="off" />
+              <button type="submit" class="agent-send-btn">SEND</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================================================================
+           PAGE 3: LIVE XGBOOST SIMULATOR
+           ================================================================== -->
+      <section id="view-predictor" class="view-section">
+        <div class="predictor-grid">
+          <div class="hud-panel predictor-card">
+            <span class="hud-corner-tr"></span>
+            <span class="hud-corner-bl"></span>
+            <div class="hud-header">
+              <div class="hud-title"><span>[</span> SCENARIO PARAMETERS · XGBOOST LIVE <span>]</span></div>
+            </div>
+
+            <div class="preset-row">
+              <button class="preset-btn" data-preset="night_moto">Preset: Night Motorcycle (50mph)</button>
+              <button class="preset-btn" data-preset="rush_cycle">Preset: Rush-Hour Cyclist (30mph)</button>
+              <button class="preset-btn" data-preset="day_dry">Preset: Daylight Dry Urban (20mph)</button>
+            </div>
+
+            <form id="predict-form">
+              <div class="form-grid">
+                <div class="field">
+                  <label>Latitude (London)</label>
+                  <input class="hud-input" type="number" step="0.0001" id="in-lat" value="51.5135" />
+                </div>
+                <div class="field">
+                  <label>Longitude (London)</label>
+                  <input class="hud-input" type="number" step="0.0001" id="in-lon" value="-0.1312" />
+                </div>
+                <div class="field">
+                  <label>Speed Limit (mph)</label>
+                  <select class="hud-select" id="in-speed">
+                    <option value="20">20 mph</option>
+                    <option value="30" selected>30 mph</option>
+                    <option value="40">40 mph</option>
+                    <option value="50">50 mph</option>
+                    <option value="60">60 mph</option>
+                    <option value="70">70 mph</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Hour of Day (<span id="hour-display">18:00</span>)</label>
+                  <input class="hud-input" type="range" min="0" max="23" id="in-hour" value="18" />
+                </div>
+                <div class="field">
+                  <label>Road Type</label>
+                  <select class="hud-select" id="in-road">
+                    <option value="Single carriageway">Single carriageway</option>
+                    <option value="Dual carriageway">Dual carriageway</option>
+                    <option value="Roundabout">Roundabout</option>
+                    <option value="One way street">One way street</option>
+                    <option value="Slip road">Slip road</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Light Condition</label>
+                  <select class="hud-select" id="in-light">
+                    <option value="Daylight">Daylight</option>
+                    <option value="Darkness - lights lit" selected>Darkness - lights lit</option>
+                    <option value="Darkness - lights unlit">Darkness - lights unlit</option>
+                    <option value="Darkness - no lighting">Darkness - no lighting</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Weather</label>
+                  <select class="hud-select" id="in-weather">
+                    <option value="Fine (no high winds)">Fine (no high winds)</option>
+                    <option value="Raining (no high winds)">Raining (no high winds)</option>
+                    <option value="Raining + high winds">Raining + high winds</option>
+                    <option value="Fog or mist">Fog or mist</option>
+                    <option value="Snowing (no high winds)">Snowing (no high winds)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Road Surface</label>
+                  <select class="hud-select" id="in-surface">
+                    <option value="Dry">Dry</option>
+                    <option value="Wet or damp">Wet or damp</option>
+                    <option value="Frost or ice">Frost or ice</option>
+                    <option value="Flood over 3cm">Flood over 3cm</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Day of Week</label>
+                  <select class="hud-select" id="in-day">
+                    <option value="Monday">Monday</option>
+                    <option value="Tuesday">Tuesday</option>
+                    <option value="Wednesday">Wednesday</option>
+                    <option value="Thursday">Thursday</option>
+                    <option value="Friday" selected>Friday</option>
+                    <option value="Saturday">Saturday</option>
+                    <option value="Sunday">Sunday</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Vehicles Involved</label>
+                  <input class="hud-input" type="number" min="1" max="12" id="in-vehicles" value="2" />
+                </div>
+              </div>
+
+              <div class="field" style="margin-top: 12px;">
+                <label>Road User Involvement (VRU &amp; Fleet)</label>
+                <div class="toggle-grid">
+                  <label class="toggle-chip"><input type="checkbox" id="in-moto" /> Motorcycle (VRU)</label>
+                  <label class="toggle-chip"><input type="checkbox" id="in-bike" /> Bicycle (VRU)</label>
+                  <label class="toggle-chip"><input type="checkbox" id="in-car" checked /> Passenger Car</label>
+                  <label class="toggle-chip"><input type="checkbox" id="in-heavy" /> Heavy Vehicle (HGV/Bus)</label>
+                </div>
+              </div>
+
+              <div style="margin-top: 16px;">
+                <button type="submit" class="hud-cta" id="btn-run-predict">EXECUTE RISK INFERENCE</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="hud-panel predictor-card">
+            <span class="hud-corner-tr"></span>
+            <span class="hud-corner-bl"></span>
+            <div class="hud-header">
+              <div class="hud-title"><span>[</span> SEVERITY PROBABILITY &amp; TREESHAP <span>]</span></div>
+            </div>
+
+            <div class="result-hero">
+              <div class="big-gauge">
+                <svg viewBox="0 0 126 126">
+                  <circle cx="63" cy="63" r="52" fill="none" stroke="rgba(56,189,248,0.14)" stroke-width="8"></circle>
+                  <circle id="pred-gauge-arc" cx="63" cy="63" r="52" fill="none" stroke="#38bdf8" stroke-width="8" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7"></circle>
+                </svg>
+                <div class="big-gauge-center">
+                  <div class="big-score" id="pred-score-pct">--%</div>
+                  <div class="big-sub">KSI PROB</div>
+                </div>
+              </div>
+              <div>
+                <div class="risk-badge" id="pred-risk-badge" style="color: var(--cyan);">READY</div>
+                <div style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); line-height: 1.6;" id="pred-meta">
+                  Adjust scenario parameters and run live XGBoost inference against the trained STATS19 London model.
+                </div>
               </div>
             </div>
-            <div>
-              <div class="risk-badge" id="pred-risk-badge" style="color: var(--cyan);">READY</div>
-              <div style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); line-height: 1.6;" id="pred-meta">
-                Adjust scenario parameters and run live XGBoost inference against the trained STATS19 London model.
-              </div>
+
+            <div class="hud-header" style="margin-top: 6px; margin-bottom: 4px;">
+              <div class="hud-title"><span>[</span> PER-PREDICTION SHAP CONTRIBUTIONS <span>]</span></div>
             </div>
+            <div class="shap-list" id="shap-list"></div>
           </div>
-
-          <div class="hud-header" style="margin-top: 6px; margin-bottom: 4px;">
-            <div class="hud-title"><span>[</span> PER-PREDICTION SHAP CONTRIBUTIONS <span>]</span></div>
-          </div>
-          <div class="shap-list" id="shap-list"></div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- ====================================================================
-         VIEW 3: MODEL INTELLIGENCE & BENCHMARKS
-         ==================================================================== -->
-    <section id="view-intel" class="view-section">
-      <div class="intel-grid">
-        <div class="hud-panel intel-card">
-          <span class="hud-corner-tr"></span>
-          <span class="hud-corner-bl"></span>
-          <div class="hud-header">
-            <div class="hud-title"><span>[</span> CHECKPOINT 5 · MODEL BENCHMARKS <span>]</span></div>
-          </div>
-          <table class="hud-table">
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>5-Fold CV AUC</th>
-                <th>Tuned CV AUC</th>
-                <th>Held-Out Test</th>
-              </tr>
-            </thead>
-            <tbody id="benchmark-tbody"></tbody>
-          </table>
+      <!-- ==================================================================
+           PAGE 4: MODEL INTEL & BENCHMARKS
+           ================================================================== -->
+      <section id="view-intel" class="view-section">
+        <div class="intel-grid">
+          <div class="hud-panel intel-card">
+            <span class="hud-corner-tr"></span>
+            <span class="hud-corner-bl"></span>
+            <div class="hud-header">
+              <div class="hud-title"><span>[</span> CHECKPOINT 5 · MODEL BENCHMARKS <span>]</span></div>
+            </div>
+            <table class="hud-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>5-Fold CV AUC</th>
+                  <th>Tuned CV AUC</th>
+                  <th>Held-Out Test</th>
+                </tr>
+              </thead>
+              <tbody id="benchmark-tbody"></tbody>
+            </table>
 
-          <div class="hud-header" style="margin-top: 10px;">
-            <div class="hud-title"><span>[</span> SELECTED PIPELINE TELEMETRY <span>]</span></div>
+            <div class="hud-header" style="margin-top: 10px;">
+              <div class="hud-title"><span>[</span> SELECTED PIPELINE TELEMETRY <span>]</span></div>
+            </div>
+            <div id="model-meta-box" style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); line-height: 1.8;"></div>
           </div>
-          <div id="model-meta-box" style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); line-height: 1.8;"></div>
+
+          <div class="hud-panel intel-card">
+            <span class="hud-corner-tr"></span>
+            <span class="hud-corner-bl"></span>
+            <div class="hud-header">
+              <div class="hud-title"><span>[</span> GLOBAL XGBOOST FEATURE IMPORTANCE <span>]</span></div>
+            </div>
+            <div id="global-importance-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+          </div>
         </div>
-
-        <div class="hud-panel intel-card">
-          <span class="hud-corner-tr"></span>
-          <span class="hud-corner-bl"></span>
-          <div class="hud-header">
-            <div class="hud-title"><span>[</span> GLOBAL XGBOOST FEATURE IMPORTANCE <span>]</span></div>
-          </div>
-          <div id="global-importance-list" style="display:flex; flex-direction:column; gap:10px;"></div>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
