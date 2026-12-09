@@ -31,13 +31,13 @@
           <span>MAP</span>
         </button>
 
-        <button class="side-btn" data-view="agent" title="AI Road Safety Co-Pilot (Ollama)">
+        <button class="side-btn" data-view="route" title="Safest Route Finder (A → B)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-            <circle cx="9" cy="10" r="1" fill="currentColor"></circle>
-            <circle cx="15" cy="10" r="1" fill="currentColor"></circle>
+            <circle cx="6" cy="19" r="3"></circle>
+            <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+            <circle cx="18" cy="5" r="3"></circle>
           </svg>
-          <span>AI AGENT</span>
+          <span>ROUTE</span>
         </button>
 
         <button class="side-btn" data-view="predictor" title="XGBoost Risk Simulator">
@@ -57,9 +57,9 @@
         </button>
       </nav>
 
-      <div class="side-footer" title="Local Ollama Status">
-        <span class="side-ollama-dot" id="side-ollama-dot"></span>
-        <span class="side-footer-lbl">LLM</span>
+      <div class="side-footer" title="XGBoost + DBSCAN Live">
+        <span class="side-ollama-dot"></span>
+        <span class="side-footer-lbl">XGB</span>
       </div>
     </aside>
 
@@ -71,7 +71,7 @@
       <header class="hud-topbar">
         <div class="brand-group">
           <div class="brand-title">ROAD RISK INTELLIGENCE</div>
-          <div class="brand-sub" id="scope-subtitle">MET LONDON · CLICK ANY ROAD FOR CAUSES, PRECAUTIONS &amp; AI BRIEFING</div>
+          <div class="brand-sub" id="scope-subtitle">MET LONDON · CLICK ANY ROAD FOR CAUSES &amp; PRECAUTIONS · FIND SAFEST ROUTES</div>
         </div>
 
         <div class="topbar-controls">
@@ -224,97 +224,74 @@
           </aside>
         </div>
 
-        <!-- FLOATING AI CO-PILOT LAUNCHER + SLIDE-UP DRAWER -->
-        <button class="fab-ai-btn" id="btn-toggle-drawer">
-          <span class="brand-pulse"></span>
-          <span>[ AI CO-PILOT ]</span>
-        </button>
-
-        <div class="hud-panel ai-drawer" id="ai-drawer">
-          <span class="hud-corner-tr"></span>
-          <span class="hud-corner-bl"></span>
-          <div class="hud-header" style="margin-bottom:8px;">
-            <div class="hud-title"><span>[</span> AI CO-PILOT · <span id="drawer-road-name">LONDON</span> <span>]</span></div>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <button class="mini-tab" id="btn-expand-agent" title="Open Full AI Page">EXPAND ↗</button>
-              <button class="hud-icon-btn" id="btn-close-drawer" title="Close">×</button>
-            </div>
-          </div>
-          <div class="agent-messages" id="drawer-messages" style="max-height:220px;"></div>
-          <div class="agent-chips">
-            <button class="agent-chip" data-q="What caused most accidents here?">Causes?</button>
-            <button class="agent-chip" data-q="What should I be careful about?">Precautions?</button>
-            <button class="agent-chip" data-q="What if it's raining at night?">Rainy night?</button>
-            <button class="agent-chip" data-q="Is it risky on a motorcycle?">Motorcycle?</button>
-          </div>
-          <form class="agent-input-row" id="drawer-chat-form">
-            <input type="text" id="drawer-input" class="hud-input agent-input" placeholder="Ask Ollama about this road..." autocomplete="off" />
-            <button type="submit" class="agent-send-btn">ASK</button>
-          </form>
-        </div>
       </section>
 
       <!-- ==================================================================
-           PAGE 2: DEDICATED AI ROAD SAFETY CO-PILOT WORKSPACE (OLLAMA)
+           PAGE 2: SAFEST ROUTE FINDER (A → B)
            ================================================================== -->
-      <section id="view-agent" class="view-section">
-        <div class="agent-workspace">
-          <!-- Left Dossier: Selected Road Causes & Precautions -->
-          <div class="hud-panel dossier-col">
+      <section id="view-route" class="view-section">
+        <div class="route-workspace">
+          <!-- Left Controls & Ranked Route Cards -->
+          <div class="hud-panel route-controls-col">
             <span class="hud-corner-tr"></span>
             <span class="hud-corner-bl"></span>
-            <div class="hud-header">
-              <div class="hud-title"><span>[</span> LOCKED ROAD DOSSIER <span>]</span></div>
-              <button class="mini-tab" id="btn-pick-on-map">PICK ON MAP ←</button>
+            <div class="hud-header" style="margin-bottom:4px;">
+              <div class="hud-title"><span>[</span> SAFEST ROUTE FINDER · A → B <span>]</span></div>
             </div>
 
-            <div class="road-summary-top">
-              <div>
-                <div class="road-tag" id="dossier-coords">--</div>
-                <div class="road-title" id="dossier-title">Select a Road on Map</div>
+            <div class="preset-row">
+              <button class="preset-btn route-preset" data-rp="westminster_canary">Westminster → Canary Wharf</button>
+              <button class="preset-btn route-preset" data-rp="camden_brixton">Camden → Brixton</button>
+              <button class="preset-btn route-preset" data-rp="paddington_stratford">Paddington → Stratford</button>
+            </div>
+
+            <div class="route-input-group">
+              <label class="route-lbl"><span class="pin-badge pin-a">A</span> ORIGIN</label>
+              <div class="route-search-row">
+                <input type="text" id="route-start-q" class="hud-input" value="Westminster, London" placeholder="Search London place or click map..." />
+                <button type="button" class="mini-tab" id="btn-pick-a" title="Click on map to set A">MAP A</button>
               </div>
-              <div class="road-risk-pill" id="dossier-risk">--</div>
             </div>
 
-            <div class="road-stat-strip">
-              <div><span class="rs-lbl">COLLISIONS</span><strong id="ds-total">--</strong></div>
-              <div><span class="rs-lbl">SEVERE KSI</span><strong id="ds-severe">--</strong></div>
-              <div><span class="rs-lbl">SPEED</span><strong id="ds-speed">--</strong></div>
-              <div><span class="rs-lbl">PEAK</span><strong id="ds-peak">--</strong></div>
+            <div class="route-input-group">
+              <label class="route-lbl"><span class="pin-badge pin-b">B</span> DESTINATION</label>
+              <div class="route-search-row">
+                <input type="text" id="route-end-q" class="hud-input" value="Canary Wharf, London" placeholder="Search London place or click map..." />
+                <button type="button" class="mini-tab" id="btn-pick-b" title="Click on map to set B">MAP B</button>
+              </div>
             </div>
 
-            <div class="dossier-section-title">[ WHAT CAUSED ACCIDENTS HERE ]</div>
-            <div class="cause-list" id="road-causes-list"></div>
+            <div class="route-cond-bar">
+              <div class="filter-group" id="route-vehicle-group">
+                <button type="button" class="pill-btn active" data-veh="car">CAR</button>
+                <button type="button" class="pill-btn" data-veh="motorcycle">MOTO</button>
+                <button type="button" class="pill-btn" data-veh="bicycle">BIKE</button>
+              </div>
+              <label class="toggle-chip" style="padding:5px 8px;font-size:10px;"><input type="checkbox" id="route-night" /> NIGHT</label>
+              <label class="toggle-chip" style="padding:5px 8px;font-size:10px;"><input type="checkbox" id="route-rain" /> RAIN</label>
+            </div>
 
-            <div class="dossier-section-title">[ WHAT TO BE CAREFUL ABOUT ]</div>
-            <ul class="precaution-list" id="road-precautions-list"></ul>
+            <button type="button" class="hud-cta" id="btn-find-route">COMPUTE SAFEST ROUTE</button>
+
+            <div class="route-status-line" id="route-status-line">
+              Comparing London routes against 110,585 STATS19 collisions, DBSCAN hotspots &amp; XGBoost.
+            </div>
+
+            <div class="route-cards" id="route-cards"></div>
+
+            <div class="hazard-chip-grid" id="route-hazard-chips"></div>
           </div>
 
-          <!-- Right Column: Spacious Ollama Chat -->
-          <div class="hud-panel chat-col">
+          <!-- Right: Full-Height Interactive Route Map -->
+          <div class="hud-panel route-map-col">
             <span class="hud-corner-tr"></span>
             <span class="hud-corner-bl"></span>
-            <div class="hud-header">
-              <div class="hud-title"><span>[</span> OLLAMA AI ROAD SAFETY AGENT <span>]</span></div>
-              <select id="ollama-model-select" class="agent-model-select" title="Local Ollama Model">
-                <option value="">OLLAMA · AUTO</option>
-              </select>
+            <div id="route-leaflet-map" class="leaflet-hud-map"></div>
+            <div class="route-map-legend">
+              <span><i style="background:#22e5a0;"></i> Safest Route</span>
+              <span><i style="background:#f59e0b;"></i> Balanced Alt</span>
+              <span><i style="background:#f43f5e;"></i> Higher Risk</span>
             </div>
-
-            <div class="agent-messages full-chat-messages" id="agent-messages"></div>
-
-            <div class="agent-chips">
-              <button class="agent-chip" data-q="What caused most accidents here?">What caused accidents here?</button>
-              <button class="agent-chip" data-q="What should I be careful about?">What should I be careful about?</button>
-              <button class="agent-chip" data-q="What if it's raining at night?">Rainy night simulation</button>
-              <button class="agent-chip" data-q="Is this road risky on a motorcycle at 50 mph?">Motorcycle at 50 mph</button>
-              <button class="agent-chip" data-q="What are the safest hours to drive here?">Safest hours?</button>
-            </div>
-
-            <form class="agent-input-row" id="agent-chat-form">
-              <input type="text" id="agent-input" class="hud-input agent-input" placeholder="Ask your local Ollama model anything about this road..." autocomplete="off" />
-              <button type="submit" class="agent-send-btn">SEND</button>
-            </form>
           </div>
         </div>
       </section>

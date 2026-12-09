@@ -100,6 +100,16 @@ class HealthResponse(BaseModel):
     test_roc_auc: float
 
 
+class SafeRouteRequest(BaseModel):
+    start_lat: float = Field(..., ge=49.8, le=60.9)
+    start_lon: float = Field(..., ge=-8.6, le=1.8)
+    end_lat: float = Field(..., ge=49.8, le=60.9)
+    end_lon: float = Field(..., ge=-8.6, le=1.8)
+    vehicle_mode: str = Field("car", description="car, motorcycle, or bicycle")
+    is_night: bool = Field(False)
+    is_rain: bool = Field(False)
+
+
 class AgentChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=600)
     latitude: Optional[float] = Field(None, ge=49.8, le=60.9)

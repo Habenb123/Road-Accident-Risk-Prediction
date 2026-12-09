@@ -26,12 +26,14 @@ from backend.ai_agent import (
     answer_agent_question,
     list_ollama_models,
 )
+from backend.route_engine import compute_safe_routes, geocode_london
 from backend.schemas import (
     AccidentRiskInput,
     AgentChatRequest,
     HealthResponse,
     NearestHotspot,
     RiskPredictionOutput,
+    SafeRouteRequest,
     ShapContribution,
 )
 
@@ -102,6 +104,7 @@ class StateStore:
     summary: dict[str, Any] = {}
     london_map: dict[str, Any] = {}
     hotspots: list[dict[str, Any]] = []
+    hotspots_by_year: dict[str, list[dict[str, Any]]] = {}
     model_intel: dict[str, Any] = {}
     spatial_index: Optional[RoadSpatialIndex] = None
 
@@ -134,8 +137,16 @@ def load_resources() -> None:
     store.summary = json.loads((CACHE_DIR / "summary.json").read_text(encoding="utf-8"))
     store.london_map = json.loads((CACHE_DIR / "london_map.json").read_text(encoding="utf-8"))
     store.hotspots = json.loads((CACHE_DIR / "hotspots.json").read_text(encoding="utf-8"))
+    by_yr_path = CACHE_DIR / "hotspots_by_year.json"
+    store.hotspots_by_year = (
+        json.loads(by_yr_path.read_text(encoding="utf-8"))
+        if by_yr_path.exists()
+        else {"ALL": store.hotspots}
+    )
     store.model_intel = json.loads((CACHE_DIR / "model_intel.json").read_text(encoding="utf-8"))
-    store.spatial_index = RoadSpatialIndex(str(ARTIFACTS_DIR / "raw.csv"))
+    compact_points = CACHE_DIR / "road_points.csv.gz"
+    points_src = compact_points if compact_points.exists() else (ARTIFACTS_DIR / "raw.csv")
+    store.spatial_index = RoadSpatialIndex(str(points_src))
 
 
 @app.on_event("startup")
@@ -228,13 +239,15 @@ def get_london_map():
 @app.get("/api/v1/hotspots", tags=["Geospatial"])
 def get_hotspots(
     tier: Optional[str] = Query(None, description="Filter by tier: critical, high, moderate, low"),
-    limit: int = Query(42, ge=1, le=100),
+    year: Optional[int] = Query(None, description="Optional year filter (2021-2025)"),
+    limit: int = Query(60, ge=1, le=100),
 ):
     load_resources()
-    items = store.hotspots
+    key = str(year) if year and str(year) in store.hotspots_by_year else "ALL"
+    items = store.hotspots_by_year.get(key, store.hotspots)
     if tier:
         items = [h for h in items if h["tier"] == tier.lower()]
-    return {"count": len(items[:limit]), "hotspots": items[:limit]}
+    return {"year": key, "count": len(items[:limit]), "hotspots": items[:limit]}
 
 
 @app.get("/api/v1/model/metrics", tags=["Model Intel"])
@@ -388,6 +401,34 @@ def get_road_intelligence(
         radius_m=radius_m,
         predict_fn=_predict_from_kwargs,
     )
+
+
+@app.get("/api/v1/geocode", tags=["Safe Route"])
+def geocode_place(q: str = Query(..., min_length=2, max_length=120)):
+    return {"query": q, "results": geocode_london(q)}
+
+
+@app.post("/api/v1/safe-route", tags=["Safe Route"])
+def find_safest_route(req: SafeRouteRequest):
+    load_resources()
+    try:
+        return compute_safe_routes(
+            start_lat=req.start_lat,
+            start_lon=req.start_lon,
+            end_lat=req.end_lat,
+            end_lon=req.end_lon,
+            spatial_index=store.spatial_index,
+            hotspots=store.hotspots,
+            predict_fn=_predict_from_kwargs,
+            vehicle_mode=req.vehicle_mode.lower(),
+            is_night=req.is_night,
+            is_rain=req.is_rain,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Route computation failed: {str(e)}",
+        )
 
 
 @app.get("/api/v1/agent/models", tags=["AI Road Safety Agent"])

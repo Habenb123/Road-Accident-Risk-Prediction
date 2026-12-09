@@ -27,11 +27,21 @@ const state = {
   summary: null,
   health: null,
   modelIntel: null,
-  // Leaflet objects
+  // Leaflet objects (Command Map)
   map: null,
   boroughLayer: null,
   hotspotLayer: null,
   targetLayer: null,
+  // Safe Route state
+  routeMap: null,
+  routeLinesLayer: null,
+  routePinsLayer: null,
+  routeStart: { lat: 51.5007, lon: -0.1246, label: "Westminster, London" },
+  routeEnd: { lat: 51.5054, lon: -0.0235, label: "Canary Wharf, London" },
+  routeVehicle: "car",
+  routePickMode: null, // 'A' or 'B'
+  routeResult: null,
+  selectedRouteIdx: 0,
 };
 
 function fmtNum(n) {
@@ -63,30 +73,17 @@ async function init() {
   bindNavigation();
   bindFilters();
   bindPredictorForm();
-  bindAgentChat();
+  bindSafeRouteUI();
   initLeafletMap();
 
   try {
-    const [health, mapData, hotspotsRes, summaryRes, intelRes, ollamaRes] = await Promise.all([
+    const [health, mapData, hotspotsRes, summaryRes, intelRes] = await Promise.all([
       fetchJson("/api/v1/health"),
       fetchJson("/api/v1/map/london"),
       fetchJson("/api/v1/hotspots?limit=60"),
       fetchJson("/api/v1/dashboard/summary"),
       fetchJson("/api/v1/model/metrics"),
-      fetchJson("/api/v1/agent/models").catch(() => ({ available: false, models: [] })),
     ]);
-
-    const sel = document.getElementById("ollama-model-select");
-    if (sel && ollamaRes.available && ollamaRes.models.length > 0) {
-      sel.innerHTML = ollamaRes.models
-        .map(
-          (m) =>
-            `<option value="${escapeHtml(m)}" ${m === ollamaRes.default_model ? "selected" : ""}>OLLAMA · ${escapeHtml(m)}</option>`
-        )
-        .join("");
-    } else if (sel) {
-      sel.innerHTML = `<option value="">LOCAL · XGBOOST</option>`;
-    }
 
     state.health = health;
     state.mapData = mapData;
@@ -101,7 +98,6 @@ async function init() {
     renderModelIntel();
     runPrediction();
 
-    // Auto-inspect the #1 DBSCAN hotspot on boot so user immediately sees causes, precautions & AI briefing
     if (state.hotspots.length > 0) {
       const top = state.hotspots[0];
       state.selectedHotspotId = top.id;
@@ -281,9 +277,7 @@ function renderRoadIntel(intel) {
   document.getElementById("road-coords-tag").textContent = coordsTxt;
   document.getElementById("road-title").textContent = intel.road_label;
   document.getElementById("active-scope-label").textContent = intel.road_label.toUpperCase();
-  document.getElementById("drawer-road-name").textContent = intel.road_label.toUpperCase();
 
-  // Risk pill (shared for compact right rail + full dossier)
   let riskText = "LOW DATA";
   let riskColor = "#22e5a0";
   if (intel.xgb_prediction) {
@@ -294,16 +288,13 @@ function renderRoadIntel(intel) {
     riskText = `${pct}% · ${lvl.toUpperCase()}`;
   }
 
-  for (const id of ["road-risk-pill", "dossier-risk"]) {
-    const el = document.getElementById(id);
-    if (el) {
-      el.textContent = riskText;
-      el.style.color = riskColor;
-      el.style.borderColor = riskColor;
-    }
+  const pill = document.getElementById("road-risk-pill");
+  if (pill) {
+    pill.textContent = riskText;
+    pill.style.color = riskColor;
+    pill.style.borderColor = riskColor;
   }
 
-  // Compact visual right-rail meta + scannable hazard chips (no text walls!)
   const peak = intel.peak_hours?.[0]?.split("–")[0] || "17:00";
   const metaEl = document.getElementById("compact-road-meta");
   if (metaEl) {
@@ -323,139 +314,250 @@ function renderRoadIntel(intel) {
       )
       .join("");
   }
-
-  // Sync full-page AI Co-Pilot Dossier
-  const setText = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
-  setText("dossier-coords", coordsTxt);
-  setText("dossier-title", intel.road_label);
-  setText("ds-total", fmtNum(intel.collisions));
-  setText("ds-severe", `${intel.severe_rate}%`);
-  setText("ds-speed", `${intel.dominant_speed_limit} mph`);
-  setText("ds-peak", peak);
-
-  const causesEl = document.getElementById("road-causes-list");
-  if (causesEl) {
-    causesEl.innerHTML = (intel.causes || [])
-      .slice(0, 4)
-      .map((c) => {
-        const col = TIER_COLOR[c.severity] || "#38bdf8";
-        return `
-          <div class="cause-item">
-            <div class="cause-top">
-              <span>${escapeHtml(c.title)}</span>
-              <span style="color:${col};font-weight:600;">${c.share_pct}%</span>
-            </div>
-            <div class="cause-bar-track">
-              <div class="cause-bar-fill" style="width:${Math.min(100, c.share_pct)}%;background:${col};box-shadow:0 0 6px ${col};"></div>
-            </div>
-            <div class="cause-detail">${escapeHtml(c.detail)}</div>
-          </div>
-        `;
-      })
-      .join("");
-  }
-
-  const precEl = document.getElementById("road-precautions-list");
-  if (precEl) {
-    precEl.innerHTML = (intel.precautions || []).map((p) => `<li>${escapeHtml(p)}</li>`).join("");
-  }
-
-  // Sync initial AI briefing into both floating drawer & full-page AI workspace
-  for (const id of ["agent-messages", "drawer-messages"]) {
-    const box = document.getElementById(id);
-    if (box) box.innerHTML = "";
-  }
-  appendAgentMessage("bot", intel.agent_briefing);
 }
 
 /* ==========================================================================
-   AI ROAD SAFETY AGENT CHAT (SYNCED BETWEEN FLOATING DRAWER & FULL PAGE)
+   SAFEST ROUTE FINDER (A -> B) — LEAFLET MAP + OSRM + STATS19 + XGBOOST
    ========================================================================== */
-function appendAgentMessage(role, text) {
-  for (const id of ["agent-messages", "drawer-messages"]) {
-    const msgBox = document.getElementById(id);
-    if (!msgBox) continue;
-    const div = document.createElement("div");
-    div.className = `agent-msg ${role}`;
-    div.innerHTML = role === "bot" ? formatBotMarkdown(text) : escapeHtml(text);
-    msgBox.appendChild(div);
-    msgBox.scrollTop = msgBox.scrollHeight;
+function initRouteMapIfNeeded() {
+  if (state.routeMap) {
+    setTimeout(() => state.routeMap.invalidateSize(), 60);
+    return;
+  }
+  const map = L.map("route-leaflet-map", {
+    center: [51.509, -0.105],
+    zoom: 12,
+    minZoom: 10,
+    maxZoom: 18,
+    zoomControl: false,
+  });
+  L.control.zoom({ position: "topright" }).addTo(map);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap · OSRM · STATS19",
+  }).addTo(map);
+
+  state.routeMap = map;
+  state.routeLinesLayer = L.layerGroup().addTo(map);
+  state.routePinsLayer = L.layerGroup().addTo(map);
+
+  map.on("click", (e) => {
+    if (!state.routePickMode) return;
+    const { lat, lng } = e.latlng;
+    const label = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    if (state.routePickMode === "A") {
+      state.routeStart = { lat, lon: lng, label };
+      document.getElementById("route-start-q").value = label;
+    } else {
+      state.routeEnd = { lat, lon: lng, label };
+      document.getElementById("route-end-q").value = label;
+    }
+    state.routePickMode = null;
+    document.getElementById("btn-pick-a")?.classList.remove("active");
+    document.getElementById("btn-pick-b")?.classList.remove("active");
+    computeAndRenderSafeRoute();
+  });
+
+  computeAndRenderSafeRoute();
+}
+
+function bindSafeRouteUI() {
+  const presets = {
+    westminster_canary: {
+      start: { lat: 51.5007, lon: -0.1246, label: "Westminster, London" },
+      end: { lat: 51.5054, lon: -0.0235, label: "Canary Wharf, London" },
+    },
+    camden_brixton: {
+      start: { lat: 51.539, lon: -0.1426, label: "Camden Town, London" },
+      end: { lat: 51.4613, lon: -0.1156, label: "Brixton, London" },
+    },
+    paddington_stratford: {
+      start: { lat: 51.5154, lon: -0.1755, label: "Paddington, London" },
+      end: { lat: 51.5416, lon: -0.0033, label: "Stratford, London" },
+    },
+  };
+
+  document.querySelectorAll(".route-preset").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = presets[btn.dataset.rp];
+      if (!p) return;
+      state.routeStart = { ...p.start };
+      state.routeEnd = { ...p.end };
+      document.getElementById("route-start-q").value = p.start.label;
+      document.getElementById("route-end-q").value = p.end.label;
+      computeAndRenderSafeRoute();
+    });
+  });
+
+  document.querySelectorAll("#route-vehicle-group .pill-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#route-vehicle-group .pill-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.routeVehicle = btn.dataset.veh;
+    });
+  });
+
+  document.getElementById("btn-pick-a")?.addEventListener("click", (e) => {
+    state.routePickMode = state.routePickMode === "A" ? null : "A";
+    e.currentTarget.classList.toggle("active", state.routePickMode === "A");
+    document.getElementById("btn-pick-b")?.classList.remove("active");
+    document.getElementById("route-status-line").textContent =
+      state.routePickMode === "A" ? "Click anywhere on the London map to place Origin (A)." : "Ready.";
+  });
+
+  document.getElementById("btn-pick-b")?.addEventListener("click", (e) => {
+    state.routePickMode = state.routePickMode === "B" ? null : "B";
+    e.currentTarget.classList.toggle("active", state.routePickMode === "B");
+    document.getElementById("btn-pick-a")?.classList.remove("active");
+    document.getElementById("route-status-line").textContent =
+      state.routePickMode === "B" ? "Click anywhere on the London map to place Destination (B)." : "Ready.";
+  });
+
+  document.getElementById("btn-find-route")?.addEventListener("click", async () => {
+    const startTxt = document.getElementById("route-start-q").value.trim();
+    const endTxt = document.getElementById("route-end-q").value.trim();
+    const statusEl = document.getElementById("route-status-line");
+
+    if (startTxt && startTxt !== state.routeStart.label) {
+      statusEl.textContent = `Locating "${startTxt}"...`;
+      const g = await fetchJson(`/api/v1/geocode?q=${encodeURIComponent(startTxt)}`).catch(() => ({ results: [] }));
+      if (g.results?.length) {
+        state.routeStart = { lat: g.results[0].latitude, lon: g.results[0].longitude, label: startTxt };
+      }
+    }
+    if (endTxt && endTxt !== state.routeEnd.label) {
+      statusEl.textContent = `Locating "${endTxt}"...`;
+      const g = await fetchJson(`/api/v1/geocode?q=${encodeURIComponent(endTxt)}`).catch(() => ({ results: [] }));
+      if (g.results?.length) {
+        state.routeEnd = { lat: g.results[0].latitude, lon: g.results[0].longitude, label: endTxt };
+      }
+    }
+    computeAndRenderSafeRoute();
+  });
+}
+
+async function computeAndRenderSafeRoute() {
+  const statusEl = document.getElementById("route-status-line");
+  statusEl.textContent = "Computing alternative routes & scoring against 110,585 STATS19 collisions + XGBoost...";
+
+  try {
+    const res = await fetchJson("/api/v1/safe-route", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        start_lat: state.routeStart.lat,
+        start_lon: state.routeStart.lon,
+        end_lat: state.routeEnd.lat,
+        end_lon: state.routeEnd.lon,
+        vehicle_mode: state.routeVehicle,
+        is_night: document.getElementById("route-night")?.checked || false,
+        is_rain: document.getElementById("route-rain")?.checked || false,
+      }),
+    });
+
+    state.routeResult = res;
+    state.selectedRouteIdx = 0;
+
+    const redTxt =
+      res.risk_reduction_pct > 0
+        ? `Safest route cuts corridor risk by ${res.risk_reduction_pct}% vs. riskiest option.`
+        : `Evaluated ${res.route_count} London corridor(s) with STATS19 + XGBoost.`;
+    statusEl.textContent = redTxt;
+
+    renderRouteCardsAndMap();
+  } catch (err) {
+    console.error("Safe route error:", err);
+    statusEl.textContent = "Could not compute routes right now. Try another London origin/destination.";
   }
 }
 
-function bindAgentChat() {
-  const sendQuestion = async (question, inputEl) => {
-    const q = question.trim();
-    if (!q) return;
-    appendAgentMessage("user", q);
-    if (inputEl) inputEl.value = "";
+function renderRouteCardsAndMap() {
+  const res = state.routeResult;
+  if (!res || !res.routes?.length) return;
 
-    const modelSel = document.getElementById("ollama-model-select");
-    const chosenModel = modelSel?.value || null;
-    const thinkingEls = [];
-    for (const id of ["agent-messages", "drawer-messages"]) {
-      const box = document.getElementById(id);
-      if (!box) continue;
-      const t = document.createElement("div");
-      t.className = "agent-msg bot";
-      t.style.opacity = "0.65";
-      t.textContent = chosenModel
-        ? `Querying Ollama (${chosenModel}) + XGBoost...`
-        : "Running XGBoost + STATS19 analysis...";
-      box.appendChild(t);
-      box.scrollTop = box.scrollHeight;
-      thinkingEls.push(t);
-    }
+  const cardsEl = document.getElementById("route-cards");
+  cardsEl.innerHTML = res.routes
+    .map((r, idx) => {
+      const cls = r.is_safest ? "safest" : idx === res.routes.length - 1 ? "risky" : "balanced";
+      const col = r.is_safest ? "#22e5a0" : idx === res.routes.length - 1 ? "#f43f5e" : "#f59e0b";
+      return `
+        <div class="route-card ${cls} ${state.selectedRouteIdx === idx ? "active" : ""}" data-ridx="${idx}">
+          <div class="route-card-top">
+            <span class="route-badge" style="color:${col};">#${r.rank} ${escapeHtml(r.label)}</span>
+            <span class="route-score-pill" style="color:${col};">RISK ${r.risk_score}</span>
+          </div>
+          <div class="route-card-stats">
+            <span>${r.distance_km} km · ${r.duration_min} min</span>
+            <span>${fmtNum(r.collisions_along_route)} cols · ${r.hotspots_crossed.length} HS</span>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
 
-    try {
-      const res = await fetchJson("/api/v1/agent/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: q,
-          latitude: state.selectedPoint?.lat ?? null,
-          longitude: state.selectedPoint?.lon ?? null,
-          radius_m: 250,
-          model: chosenModel,
-        }),
-      });
-      thinkingEls.forEach((el) => el.remove());
-      appendAgentMessage("bot", res.reply);
-    } catch (err) {
-      thinkingEls.forEach((el) => el.remove());
-      appendAgentMessage("bot", "Unable to reach the AI Road Safety Agent endpoint right now.");
-    }
-  };
-
-  const fullForm = document.getElementById("agent-chat-form");
-  const fullInput = document.getElementById("agent-input");
-  fullForm?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    sendQuestion(fullInput.value, fullInput);
+  cardsEl.querySelectorAll(".route-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      state.selectedRouteIdx = parseInt(card.dataset.ridx, 10);
+      renderRouteCardsAndMap();
+    });
   });
 
-  const drawerForm = document.getElementById("drawer-chat-form");
-  const drawerInput = document.getElementById("drawer-input");
-  drawerForm?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    sendQuestion(drawerInput.value, drawerInput);
+  const activeRoute = res.routes[state.selectedRouteIdx] || res.routes[0];
+  document.getElementById("route-hazard-chips").innerHTML = (activeRoute.hazards || [])
+    .map((h) => `<span class="hazard-chip tier-${h.tier}"><span>${h.icon}</span><span>${escapeHtml(h.label)}</span></span>`)
+    .join("");
+
+  // Draw polylines & pins on Route Map
+  if (!state.routeMap) return;
+  state.routeLinesLayer.clearLayers();
+  state.routePinsLayer.clearLayers();
+
+  const boundsPts = [];
+  // Draw non-selected routes first, selected route on top
+  res.routes.forEach((r, idx) => {
+    const isSel = idx === state.selectedRouteIdx;
+    const col = r.is_safest ? "#22e5a0" : idx === res.routes.length - 1 ? "#f43f5e" : "#f59e0b";
+    boundsPts.push(...r.coordinates);
+
+    const line = L.polyline(r.coordinates, {
+      color: col,
+      weight: isSel ? 5.5 : 3.2,
+      opacity: isSel ? 0.95 : 0.45,
+      dashArray: r.is_safest ? null : "7 6",
+    }).addTo(state.routeLinesLayer);
+
+    line.on("click", () => {
+      state.selectedRouteIdx = idx;
+      renderRouteCardsAndMap();
+    });
+    if (isSel) line.bringToFront();
   });
 
-  document.querySelectorAll(".agent-chip").forEach((chip) => {
-    chip.addEventListener("click", () => sendQuestion(chip.dataset.q, null));
+  // Crossed DBSCAN hotspots along selected route
+  (activeRoute.hotspots_crossed || []).forEach((hs) => {
+    L.circleMarker([hs.latitude, hs.longitude], {
+      radius: 6,
+      color: "#ffffff",
+      weight: 1,
+      fillColor: TIER_COLOR[hs.tier] || "#f59e0b",
+      fillOpacity: 0.9,
+    })
+      .bindTooltip(`Hotspot: ${hs.name} (${fmtNum(hs.collisions)} collisions)`)
+      .addTo(state.routePinsLayer);
   });
 
-  // Floating drawer controls
-  const drawer = document.getElementById("ai-drawer");
-  document.getElementById("btn-toggle-drawer")?.addEventListener("click", () => {
-    drawer?.classList.toggle("open");
-  });
-  document.getElementById("btn-close-drawer")?.addEventListener("click", () => {
-    drawer?.classList.remove("open");
-  });
+  // Origin A & Destination B pins
+  L.circleMarker([res.origin.latitude, res.origin.longitude], {
+    radius: 8, color: "#03101e", weight: 2, fillColor: "#22e5a0", fillOpacity: 1,
+  }).bindTooltip("A · Origin").addTo(state.routePinsLayer);
+
+  L.circleMarker([res.destination.latitude, res.destination.longitude], {
+    radius: 8, color: "#03101e", weight: 2, fillColor: "#5ce1ff", fillOpacity: 1,
+  }).bindTooltip("B · Destination").addTo(state.routePinsLayer);
+
+  if (boundsPts.length) {
+    state.routeMap.fitBounds(boundsPts, { padding: [44, 44] });
+  }
 }
 
 /* ==========================================================================
@@ -536,6 +638,26 @@ function renderAnalytics() {
   renderTelemetryBar(d);
 }
 
+function shortenDistLabel(label) {
+  const map = {
+    "Single carriageway": "Single Rd",
+    "Dual carriageway": "Dual Rd",
+    "One way street": "One-Way",
+    "Darkness - lights lit": "Dark (Lit)",
+    "Darkness - lighting unknown": "Dark (Unk)",
+    "Darkness - lights unlit": "Dark (Unlit)",
+    "Darkness - no lighting": "No Lights",
+    "Fine (no high winds)": "Fine",
+    "Raining (no high winds)": "Raining",
+    "Fine + high winds": "Fine/Wind",
+    "Raining + high winds": "Rain/Wind",
+    "Snowing (no high winds)": "Snowing",
+    "Fog or mist": "Fog/Mist",
+  };
+  if (map[label]) return map[label];
+  return label.length > 11 ? label.slice(0, 10) + "…" : label;
+}
+
 function renderRadialRing(items) {
   const svg = document.getElementById("radial-ring-svg");
   if (!items || items.length === 0) {
@@ -543,50 +665,105 @@ function renderRadialRing(items) {
     return;
   }
 
+  // Group tiny slices into "Other" so at most 5 clean slices are rendered
+  const filtered = [];
+  let otherPct = 0;
+  items.forEach((it, idx) => {
+    if (idx < 4 && it.pct >= 3.0) {
+      filtered.push({ label: shortenDistLabel(it.label), fullLabel: it.label, pct: it.pct });
+    } else {
+      otherPct += it.pct;
+    }
+  });
+  if (otherPct >= 0.5) {
+    filtered.push({ label: "Other", fullLabel: "Other categories", pct: Math.round(otherPct * 10) / 10 });
+  }
+
   const cx = 180;
-  const cy = 125;
-  const rInner = 46;
-  const rOuter = 94;
-  const totalPct = items.reduce((s, i) => s + i.pct, 0) || 100;
+  const cy = 112;
+  const rInner = 37;
+  const rOuter = 70;
+  const totalPct = filtered.reduce((s, i) => s + i.pct, 0) || 100;
 
   let svgHtml = `
     <defs>
       <filter id="ring-glow" x="-40%" y="-40%" width="180%" height="180%">
-        <feGaussianBlur stdDeviation="3" result="b" />
+        <feGaussianBlur stdDeviation="2.8" result="b" />
         <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
       </filter>
     </defs>
     <circle cx="${cx}" cy="${cy}" r="${rOuter}" fill="rgba(10,32,58,0.22)" stroke="rgba(56,189,248,0.18)" stroke-width="1" />
     <circle cx="${cx}" cy="${cy}" r="${(rInner + rOuter) / 2}" fill="none" stroke="rgba(56,189,248,0.08)" stroke-width="1" />
-    <circle cx="${cx}" cy="${cy}" r="${rInner}" fill="rgba(4,14,28,0.9)" stroke="#38bdf8" stroke-width="7.5" filter="url(#ring-glow)" />
+    <circle cx="${cx}" cy="${cy}" r="${rInner}" fill="rgba(4,14,28,0.9)" stroke="#38bdf8" stroke-width="6.5" filter="url(#ring-glow)" />
   `;
 
+  // Compute raw slice geometry & label anchors
   let angle = -Math.PI / 2;
-  items.slice(0, 6).forEach((item) => {
+  const leftLabels = [];
+  const rightLabels = [];
+
+  filtered.forEach((item) => {
     const sweep = (item.pct / totalPct) * Math.PI * 2;
     const mid = angle + sweep / 2;
+
     const sx1 = cx + Math.cos(angle) * (rInner + 3);
     const sy1 = cy + Math.sin(angle) * (rInner + 3);
-    const sx2 = cx + Math.cos(angle) * (rOuter + 4);
-    const sy2 = cy + Math.sin(angle) * (rOuter + 4);
-    const mx = cx + Math.cos(angle) * (rInner + 24);
-    const my = cy + Math.sin(angle) * (rInner + 24);
+    const sx2 = cx + Math.cos(angle) * (rOuter + 3);
+    const sy2 = cy + Math.sin(angle) * (rOuter + 3);
+    const mx = cx + Math.cos(angle) * (rInner + 18);
+    const my = cy + Math.sin(angle) * (rInner + 18);
 
     svgHtml += `
       <line x1="${sx1.toFixed(1)}" y1="${sy1.toFixed(1)}" x2="${sx2.toFixed(1)}" y2="${sy2.toFixed(1)}" stroke="rgba(56,189,248,0.38)" stroke-width="1.2" />
-      <line x1="${sx1.toFixed(1)}" y1="${sy1.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="#5ce1ff" stroke-width="2.6" />
+      <line x1="${sx1.toFixed(1)}" y1="${sy1.toFixed(1)}" x2="${mx.toFixed(1)}" y2="${my.toFixed(1)}" stroke="#5ce1ff" stroke-width="2.4" />
     `;
 
-    const lx = cx + Math.cos(mid) * (rOuter + 24);
-    const ly = cy + Math.sin(mid) * (rOuter + 18);
-    const anchor = Math.cos(mid) > 0.25 ? "start" : Math.cos(mid) < -0.25 ? "end" : "middle";
-    const shortLbl = item.label.length > 14 ? item.label.slice(0, 13) + "…" : item.label;
+    const edgeX = cx + Math.cos(mid) * (rOuter + 3);
+    const edgeY = cy + Math.sin(mid) * (rOuter + 3);
+    const rawY = cy + Math.sin(mid) * (rOuter + 24);
+    const isRight = Math.cos(mid) >= 0;
+    const entry = { item, edgeX, edgeY, y: Math.max(24, Math.min(200, rawY)), isRight };
+    if (isRight) rightLabels.push(entry);
+    else leftLabels.push(entry);
+
+    angle += sweep;
+  });
+
+  // Enforce minimum vertical gap on each side so labels never overlap
+  const deconflict = (arr) => {
+    arr.sort((a, b) => a.y - b.y);
+    const minGap = 32;
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i].y - arr[i - 1].y < minGap) {
+        arr[i].y = arr[i - 1].y + minGap;
+      }
+    }
+    // Pull back inside bottom bound if pushed too low
+    if (arr.length && arr[arr.length - 1].y > 204) {
+      let overflow = arr[arr.length - 1].y - 204;
+      for (let i = arr.length - 1; i >= 0; i--) {
+        arr[i].y = Math.max(20 + i * 28, arr[i].y - overflow);
+      }
+    }
+  };
+  deconflict(rightLabels);
+  deconflict(leftLabels);
+
+  [...rightLabels, ...leftLabels].forEach((entry) => {
+    const labelX = entry.isRight ? 278 : 82;
+    const elbowX = entry.isRight ? 266 : 94;
+    const anchor = entry.isRight ? "start" : "end";
 
     svgHtml += `
-      <text x="${lx.toFixed(1)}" y="${(ly - 2).toFixed(1)}" text-anchor="${anchor}" fill="#e6f2ff" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="600">${item.pct}%</text>
-      <text x="${lx.toFixed(1)}" y="${(ly + 10).toFixed(1)}" text-anchor="${anchor}" fill="#6e92b8" font-family="JetBrains Mono, monospace" font-size="8.5">${escapeHtml(shortLbl)}</text>
+      <g>
+        <title>${escapeHtml(entry.item.fullLabel)}: ${entry.item.pct}%</title>
+        <polyline points="${entry.edgeX.toFixed(1)},${entry.edgeY.toFixed(1)} ${elbowX},${entry.y.toFixed(1)} ${entry.isRight ? elbowX + 8 : elbowX - 8},${entry.y.toFixed(1)}"
+          fill="none" stroke="rgba(56,189,248,0.45)" stroke-width="0.9" />
+        <circle cx="${entry.edgeX.toFixed(1)}" cy="${entry.edgeY.toFixed(1)}" r="2" fill="#5ce1ff" />
+        <text x="${labelX}" y="${(entry.y - 1).toFixed(1)}" text-anchor="${anchor}" fill="#e6f2ff" font-family="Space Grotesk, sans-serif" font-size="12" font-weight="600">${entry.item.pct}%</text>
+        <text x="${labelX}" y="${(entry.y + 10).toFixed(1)}" text-anchor="${anchor}" fill="#7fa4c9" font-family="JetBrains Mono, monospace" font-size="8.5">${escapeHtml(entry.item.label)}</text>
+      </g>
     `;
-    angle += sweep;
   });
 
   svg.innerHTML = svgHtml;
@@ -929,6 +1106,9 @@ function switchView(target) {
   if (target === "command" && state.map) {
     setTimeout(() => state.map.invalidateSize(), 60);
   }
+  if (target === "route") {
+    setTimeout(() => initRouteMapIfNeeded(), 60);
+  }
 }
 
 function bindNavigation() {
@@ -937,22 +1117,27 @@ function bindNavigation() {
   });
 
   document.getElementById("btn-open-predictor")?.addEventListener("click", () => switchView("predictor"));
-  document.getElementById("btn-expand-agent")?.addEventListener("click", () => {
-    document.getElementById("ai-drawer")?.classList.remove("open");
-    switchView("agent");
-  });
-  document.getElementById("btn-pick-on-map")?.addEventListener("click", () => switchView("command"));
 }
 
 function bindFilters() {
   document.querySelectorAll("#year-filter-group .pill-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       document.querySelectorAll("#year-filter-group .pill-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.selectedYear = btn.dataset.year;
       state.selectedBorough = null;
+      state.selectedHotspotId = null;
+
+      const yrParam = state.selectedYear !== "ALL" ? `&year=${state.selectedYear}` : "";
+      const [hsRes] = await Promise.all([
+        fetchJson(`/api/v1/hotspots?limit=60${yrParam}`),
+        refreshSummary(),
+      ]);
+      state.hotspots = hsRes.hotspots || [];
+      renderHotspotList();
       renderBoroughOverlay();
-      refreshSummary();
+      renderHotspotMarkers();
+      renderTelemetryBar(state.summary.data);
     });
   });
 

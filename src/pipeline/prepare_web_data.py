@@ -320,6 +320,8 @@ def build_hotspots(
     )
 
     hotspots = []
+    # Composite risk index 0–100 based on severity rate and density concentration
+    vol_norm = 1200.0 if min_samples >= 100 else 280.0
     for cid, grp in clustered_df.groupby("cluster_id"):
         count = int(len(grp))
         severe = int(grp["is_severe"].sum())
@@ -340,7 +342,7 @@ def build_hotspots(
         avg_speed = round(float(grp["speed_limit"].mean()), 1)
 
         # Composite risk index 0–100 based on severity rate and density concentration
-        risk_index = round(min(99.0, (severe_rate * 250.0) + (min(count / 1200.0, 1.0) * 45.0)), 1)
+        risk_index = round(min(99.0, (severe_rate * 250.0) + (min(count / vol_norm, 1.0) * 45.0)), 1)
         if risk_index >= 72:
             tier = "critical"
             status_label = "Critical"
@@ -440,7 +442,13 @@ def main() -> None:
     }
 
     london_map = build_london_borough_polygons(df)
-    hotspots = build_hotspots(df, eps_meters=220.0, min_samples=120, max_hotspots=60)
+    hotspots_all = build_hotspots(df, eps_meters=220.0, min_samples=120, max_hotspots=60)
+    hotspots_by_year: dict[str, list[dict[str, Any]]] = {"ALL": hotspots_all}
+    for yr in sorted(df["year"].dropna().unique()):
+        sub_yr = df[df["year"] == yr]
+        hotspots_by_year[str(int(yr))] = build_hotspots(
+            sub_yr, eps_meters=220.0, min_samples=28, max_hotspots=50
+        )
     model_intel = build_model_intel()
 
     # Save numeric column medians for real-time inference defaults
@@ -451,13 +459,14 @@ def main() -> None:
 
     (CACHE_DIR / "summary.json").write_text(json.dumps(summary_payload), encoding="utf-8")
     (CACHE_DIR / "london_map.json").write_text(json.dumps(london_map), encoding="utf-8")
-    (CACHE_DIR / "hotspots.json").write_text(json.dumps(hotspots), encoding="utf-8")
+    (CACHE_DIR / "hotspots.json").write_text(json.dumps(hotspots_all), encoding="utf-8")
+    (CACHE_DIR / "hotspots_by_year.json").write_text(json.dumps(hotspots_by_year), encoding="utf-8")
     (CACHE_DIR / "model_intel.json").write_text(json.dumps(model_intel), encoding="utf-8")
     (CACHE_DIR / "feature_medians.json").write_text(json.dumps(medians), encoding="utf-8")
 
     print(
-        f"Done! Cached {len(london_map['boroughs'])} boroughs, {len(hotspots)} hotspots, "
-        f"and summaries in {CACHE_DIR}"
+        f"Done! Cached {len(london_map['boroughs'])} boroughs, {len(hotspots_all)} ALL-year hotspots "
+        f"+ per-year DBSCAN clusters in {CACHE_DIR}"
     )
 
 
