@@ -1,6 +1,27 @@
 # Road Risk Intelligence
 
-A machine learning and geospatial analytics project for understanding road accident patterns, identifying accident hotspots, and estimating accident risk from historical road safety data.
+**Live Platform:** [https://road-accident-risk-prediction-rncl.onrender.com/](https://road-accident-risk-prediction-rncl.onrender.com/)  
+**Interactive API Docs (Swagger):** [https://road-accident-risk-prediction-rncl.onrender.com/docs](https://road-accident-risk-prediction-rncl.onrender.com/docs)
+
+A machine learning and geospatial analytics platform for understanding Metropolitan London road accident patterns, detecting **Haversine DBSCAN** accident hotspots, scoring **Safest Routes (`A → B`)**, and estimating collision severity risk from **110,585 STATS19** records (`2021–2025`).
+
+## Live Platform Features
+
+- **Tactical Command Map (`MAP`)**: Full zoomable dark-themed OpenStreetMap view of Greater London with 32 borough outlines, per-year **Haversine DBSCAN** hotspot clusters (`2021–2025` + `ALL`), and click-any-road inspection showing accident causes, hazard badges, and severity stats (`BallTree` spatial lookup).
+- **Safest Route Finder (`ROUTE · A → B`)**: Compares alternative London road routes via OSRM, scoring every corridor against historical STATS19 collision density, crossed DBSCAN hotspots, and live **XGBoost** severity predictions under Car/Motorcycle/Bicycle, Night, and Rain conditions.
+- **Live Risk Simulator (`SIM`)**: Interactive scenario predictor powered by the trained `XGBClassifier` (`Test ROC-AUC: 0.7049`) with exact per-prediction **TreeSHAP** feature contributions.
+- **Model Intelligence (`INTEL`)**: Checkpoint 5 model comparison (`LogisticRegression` vs. `RandomForest` vs. `XGBoost`) and global feature importances.
+
+### Run Locally
+
+```bash
+pip install -r requirements-deploy.txt
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Then open `http://127.0.0.1:8000`.
+
+---
 
 ## About the Project
 
@@ -421,6 +442,6 @@ The STATS19 datasets are used for research and analysis of reported personal-inj
 
 # Project Status
 
-**Status: In Development**
+**Status: Live & Deployed** — [https://road-accident-risk-prediction-rncl.onrender.com/](https://road-accident-risk-prediction-rncl.onrender.com/)
 
-The project is currently being developed incrementally, starting with the project foundation and data pipeline before moving toward geospatial hotspot detection, machine learning, explainability and the final interactive application.
+The full end-to-end data pipeline, Haversine DBSCAN hotspot detection, XGBoost + TreeSHAP risk prediction model, Safest Route (`A → B`) engine, and cyber-tactical HUD web platform are built and deployed on Render.
