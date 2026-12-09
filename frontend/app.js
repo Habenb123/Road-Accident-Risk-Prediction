@@ -256,14 +256,19 @@ async function inspectRoadAt(lat, lon, switchToAgentRail = true) {
       ? `${(intel.xgb_prediction.risk_score * 100).toFixed(1)}% KSI (${intel.xgb_prediction.risk_level})`
       : "Low Incident Zone";
 
+    const svUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${intel.latitude},${intel.longitude}`;
     marker.bindPopup(
-      `<div style="min-width:190px;line-height:1.45;">
+      `<div style="min-width:195px;line-height:1.45;">
         <div style="color:#5ce1ff;font-size:10px;letter-spacing:.08em;">ROAD SECTOR · ${intel.search_radius_m}M</div>
         <div style="font-size:13px;font-weight:700;margin:2px 0;">${escapeHtml(intel.road_label)}</div>
         <div style="font-size:11px;color:#8fb1d4;">
           Collisions: <strong style="color:#e6f2ff;">${fmtNum(intel.collisions)}</strong> · Severe: <strong style="color:#f43f5e;">${intel.severe_rate}%</strong><br/>
-          XGBoost Risk: <strong style="color:#22e5a0;">${riskTxt}</strong>
+          XGBoost P(KSI): <strong style="color:#22e5a0;">${riskTxt}</strong>
         </div>
+        <a href="${svUrl}" target="_blank" rel="noopener noreferrer"
+           style="display:inline-block;margin-top:7px;padding:3px 8px;border:1px solid #38bdf8;color:#5ce1ff;font-size:9.5px;text-decoration:none;letter-spacing:.06em;">
+          OPEN STREET VIEW ↗
+        </a>
       </div>`
     ).openPopup();
   } catch (err) {
@@ -298,7 +303,13 @@ function renderRoadIntel(intel) {
   const peak = intel.peak_hours?.[0]?.split("–")[0] || "17:00";
   const metaEl = document.getElementById("compact-road-meta");
   if (metaEl) {
-    metaEl.textContent = `${fmtNum(intel.collisions)} collisions · ${intel.severe_rate}% KSI · ${intel.dominant_speed_limit} mph · Peak ${peak}`;
+    metaEl.textContent = `${fmtNum(intel.collisions)} cols · ${intel.severe_rate}% KSI · ${intel.dominant_speed_limit} mph · Peak ${peak}`;
+  }
+
+  const svBtn = document.getElementById("btn-street-view");
+  if (svBtn) {
+    svBtn.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${intel.latitude},${intel.longitude}`;
+    svBtn.style.display = "inline-flex";
   }
 
   const chipGrid = document.getElementById("hazard-chip-grid");
