@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Road Risk Intelligence — Tactical Road Map & AI Co-Pilot</title>
+  <title>Road Risk Intelligence — London Collision &amp; Severity Analytics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -415,7 +415,7 @@
             <span class="hud-corner-tr"></span>
             <span class="hud-corner-bl"></span>
             <div class="hud-header">
-              <div class="hud-title"><span>[</span> SEVERITY PROBABILITY &amp; TREESHAP <span>]</span></div>
+              <div class="hud-title"><span>[</span> CONDITIONAL SEVERITY P(KSI | CRASH) &amp; TREESHAP <span>]</span></div>
             </div>
 
             <div class="result-hero">
@@ -426,13 +426,13 @@
                 </svg>
                 <div class="big-gauge-center">
                   <div class="big-score" id="pred-score-pct">--%</div>
-                  <div class="big-sub">KSI PROB</div>
+                  <div class="big-sub">P(KSI|CRASH)</div>
                 </div>
               </div>
               <div>
                 <div class="risk-badge" id="pred-risk-badge" style="color: var(--cyan);">READY</div>
-                <div style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); line-height: 1.6;" id="pred-meta">
-                  Adjust scenario parameters and run live XGBoost inference against the trained STATS19 London model.
+                <div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); line-height: 1.55;" id="pred-meta">
+                  Calibrated conditional severity: estimates the probability a collision is Killed or Seriously Injured (KSI), given a crash occurs.
                 </div>
               </div>
             </div>
@@ -454,24 +454,25 @@
             <span class="hud-corner-tr"></span>
             <span class="hud-corner-bl"></span>
             <div class="hud-header">
-              <div class="hud-title"><span>[</span> CHECKPOINT 5 · MODEL BENCHMARKS <span>]</span></div>
+              <div class="hud-title"><span>[</span> TEMPORAL BENCHMARKS · 2021–2024 → 2025 <span>]</span></div>
             </div>
             <table class="hud-table">
               <thead>
                 <tr>
                   <th>Model</th>
-                  <th>5-Fold CV AUC</th>
-                  <th>Tuned CV AUC</th>
-                  <th>Held-Out Test</th>
+                  <th>CV ROC-AUC</th>
+                  <th>2025 ROC-AUC</th>
+                  <th>2025 PR-AUC</th>
+                  <th>Brier</th>
                 </tr>
               </thead>
               <tbody id="benchmark-tbody"></tbody>
             </table>
 
             <div class="hud-header" style="margin-top: 10px;">
-              <div class="hud-title"><span>[</span> SELECTED PIPELINE TELEMETRY <span>]</span></div>
+              <div class="hud-title"><span>[</span> METHODOLOGY &amp; DATA SCOPE <span>]</span></div>
             </div>
-            <div id="model-meta-box" style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); line-height: 1.8;"></div>
+            <div id="model-meta-box" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); line-height: 1.75;"></div>
           </div>
 
           <div class="hud-panel intel-card">

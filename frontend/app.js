@@ -1061,28 +1061,35 @@ function renderModelIntel() {
   if (!state.modelIntel) return;
   const m = state.modelIntel;
 
-  document.getElementById("benchmark-tbody").innerHTML = m.benchmarks
+  document.getElementById("benchmark-tbody").innerHTML = (m.benchmarks || [])
     .map(
       (b) => `
       <tr class="${b.selected ? "selected-row" : ""}">
-        <td>${escapeHtml(b.model)} ${b.selected ? '<span style="color:var(--mint);">★ SELECTED</span>' : ""}</td>
-        <td>${b.cv_auc_base.toFixed(4)}</td>
-        <td>${b.cv_auc_tuned ? b.cv_auc_tuned.toFixed(4) : "—"}</td>
+        <td>${escapeHtml(b.model)} ${b.selected ? '<span style="color:var(--mint);">★</span>' : ""}</td>
+        <td>${b.cv_auc_tuned ? b.cv_auc_tuned.toFixed(4) : b.cv_auc_base.toFixed(4)}</td>
         <td style="color:${b.selected ? "var(--cyan-bright)" : "inherit"}; font-weight:${b.selected ? "700" : "400"};">${b.test_auc ? b.test_auc.toFixed(4) : "—"}</td>
+        <td>${b.test_pr_auc ? b.test_pr_auc.toFixed(4) : "—"}</td>
+        <td>${b.test_brier ? b.test_brier.toFixed(4) : "—"}</td>
       </tr>
     `
     )
     .join("");
 
+  const brierNote =
+    m.test_brier_raw && m.test_brier_calibrated
+      ? `${m.test_brier_calibrated.toFixed(4)} (raw ${m.test_brier_raw.toFixed(4)})`
+      : "—";
+
   document.getElementById("model-meta-box").innerHTML = `
-    ACTIVE ARTIFACT: <span style="color:var(--cyan-bright);">artifacts/model.pkl (${escapeHtml(m.selected_model)})</span><br/>
-    HYPERPARAMETERS: learning_rate=${m.hyperparameters.learning_rate} · max_depth=${m.hyperparameters.max_depth} · trees=${m.hyperparameters.n_estimators}<br/>
-    TRAINING SPLIT: ${fmtNum(m.train_records)} records · HELD-OUT TEST: ${fmtNum(m.test_records)} records<br/>
-    HOTSPOT CLUSTERING: Haversine DBSCAN (eps=220m, min_samples=120 · 37 dense clusters)
+    TARGET: <span style="color:var(--cyan-bright);">Conditional Severity P(KSI | collision occurred)</span> — STATS19 records reported collisions only, not crash likelihood per trip.<br/>
+    SPLIT: ${escapeHtml(m.split_strategy || "Temporal (2021–2024 → 2025)")} (${fmtNum(m.train_records)} train / ${fmtNum(m.test_records)} test · KSI prevalence ${((m.test_ksi_prevalence || 0.164) * 100).toFixed(1)}%)<br/>
+    FEATURES: Raw GPS/OSGR coordinates <strong>excluded</strong> from ML training so TreeSHAP reflects road, lighting, weather, speed &amp; VRU causes.<br/>
+    CALIBRATION: ${escapeHtml(m.calibration_method || "Isotonic Regression")} · 2025 Brier Score: ${brierNote}<br/>
+    EXPOSURE CAVEAT: Map hotspots &amp; Safe Route reflect historical collision concentration (unadjusted for DfT AADF traffic volume).
   `;
 
-  const maxImp = Math.max(...m.top_features.map((f) => f.importance), 0.01);
-  document.getElementById("global-importance-list").innerHTML = m.top_features
+  const maxImp = Math.max(...(m.top_features || []).map((f) => f.importance), 0.01);
+  document.getElementById("global-importance-list").innerHTML = (m.top_features || [])
     .map((f) => {
       const w = (f.importance / maxImp) * 100;
       return `

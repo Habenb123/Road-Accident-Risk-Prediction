@@ -1,0 +1,47 @@
+{
+  "split_strategy": "Temporal Split (Train: 2021-2024, Held-Out Test: 2025)",
+  "spatial_features_excluded": true,
+  "calibration_method": "5-Fold Out-of-Fold Isotonic Regression",
+  "selected_model": "XGBoost (Calibrated)",
+  "hyperparameters": {
+    "learning_rate": 0.05,
+    "max_depth": 5,
+    "n_estimators": 250
+  },
+  "train_records": 89893,
+  "test_records": 20692,
+  "test_ksi_prevalence": 0.1832,
+  "test_roc_auc": 0.6818,
+  "test_pr_auc": 0.2939,
+  "test_brier_raw": 0.1408,
+  "test_brier_calibrated": 0.1408,
+  "benchmarks": [
+    {
+      "model": "LogisticRegression",
+      "cv_auc_base": 0.6689,
+      "cv_auc_tuned": null,
+      "test_auc": 0.6379,
+      "test_pr_auc": 0.2682,
+      "test_brier": 0.1448,
+      "selected": false
+    },
+    {
+      "model": "RandomForest",
+      "cv_auc_base": 0.6985,
+      "cv_auc_tuned": null,
+      "test_auc": 0.6707,
+      "test_pr_auc": 0.2857,
+      "test_brier": 0.1423,
+      "selected": false
+    },
+    {
+      "model": "XGBoost",
+      "cv_auc_base": 0.6957,
+      "cv_auc_tuned": 0.7088,
+      "test_auc": 0.6818,
+      "test_pr_auc": 0.2939,
+      "test_brier": 0.1408,
+      "selected": true
+    }
+  ]
+}

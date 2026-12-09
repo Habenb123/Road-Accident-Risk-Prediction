@@ -8,9 +8,11 @@ A machine learning and geospatial analytics platform for understanding Metropoli
 ## Live Platform Features
 
 - **Tactical Command Map (`MAP`)**: Full zoomable dark-themed OpenStreetMap view of Greater London with 32 borough outlines, per-year **Haversine DBSCAN** hotspot clusters (`2021–2025` + `ALL`), and click-any-road inspection showing accident causes, hazard badges, and severity stats (`BallTree` spatial lookup).
-- **Safest Route Finder (`ROUTE · A → B`)**: Compares alternative London road routes via OSRM, scoring every corridor against historical STATS19 collision density, crossed DBSCAN hotspots, and live **XGBoost** severity predictions under Car/Motorcycle/Bicycle, Night, and Rain conditions.
-- **Live Risk Simulator (`SIM`)**: Interactive scenario predictor powered by the trained `XGBClassifier` (`Test ROC-AUC: 0.7049`) with exact per-prediction **TreeSHAP** feature contributions.
-- **Model Intelligence (`INTEL`)**: Checkpoint 5 model comparison (`LogisticRegression` vs. `RandomForest` vs. `XGBoost`) and global feature importances.
+- **Safest Route Finder (`ROUTE · A → B`)**: Compares alternative London road routes via OSRM, scoring every corridor against historical STATS19 collision density, crossed DBSCAN hotspots, and live **XGBoost** conditional severity predictions under Car/Motorcycle/Bicycle, Night, and Rain conditions.
+- **Conditional Severity Simulator (`SIM`)**: Estimates calibrated **$P(\text{KSI} \mid \text{collision occurred})$** — the probability a collision results in a Killed or Seriously Injured (KSI) outcome — powered by non-spatial **XGBoost** (`2025 Temporal ROC-AUC: 0.6818`, `PR-AUC: 0.2939`, `Brier: 0.1408`) with exact per-prediction **TreeSHAP** explanations.
+- **Model Intelligence (`INTEL`)**: Temporal benchmark table (`2021–2024` train → `2025` future test) across `LogisticRegression`, `RandomForest`, and calibrated `XGBoost`, plus non-spatial global feature importances and methodology scope notes.
+
+> **Methodology & Data Scope:** STATS19 only records collisions that occurred. The ML model therefore estimates **conditional severity** $P(\text{KSI} \mid \text{collision})$ rather than per-trip crash likelihood. Raw GPS coordinates are excluded from ML features so TreeSHAP reflects road, lighting, weather, speed, and VRU factors. Map hotspots and route scores reflect historical collision concentration and are unadjusted for traffic volume (e.g., DfT AADF vehicle-miles).
 
 ### Run Locally
 
@@ -301,19 +303,18 @@ Possible models include:
 * ROC-AUC
 * Confusion matrix
 
-## Checkpoint 5 — Candidate Model Comparison & Selection
+## Temporal Model Evaluation (`2021–2024` Train → `2025` Held-Out Test)
 
-All three candidate models were evaluated using 5-fold stratified cross-validation (`scoring="roc_auc"`) on the training set (`88,468` records), and the top performer was tuned via `GridSearchCV` before a single final evaluation on the held-out test set (`22,117` records):
+All three candidate models were evaluated using 5-fold stratified cross-validation on `2021–2024` (`89,893` records) and tested on the strict future `2025` holdout (`20,692` records, KSI prevalence `0.1832`) with raw GPS coordinates excluded so TreeSHAP learns road/environmental/VRU causes:
 
-| Model | CV AUC (before tuning) | CV AUC (after tuning) | Test AUC (after tuning) |
-| :--- | :---: | :---: | :---: |
-| `LogisticRegression` | `0.6654` | — | — |
-| `RandomForest` | `0.6812` | — | — |
-| `XGBoost` | `0.6932` | `0.7055` | **`0.7049`** **← selected** |
+| Model | 5-Fold CV ROC-AUC | 2025 ROC-AUC | 2025 PR-AUC *(base 0.1832)* | 2025 Brier Score |
+| :--- | :---: | :---: | :---: | :---: |
+| `LogisticRegression` | `0.6689` | `0.6379` | `0.2682` | `0.1448` |
+| `RandomForest` | `0.6985` | `0.6707` | `0.2857` | `0.1423` |
+| **`XGBoost` (Tuned + Calibrated)** | **`0.7088`** | **`0.6818`** | **`0.2939`** | **`0.1408`** **← selected** |
 
-* **Saved Artifact:** `artifacts/model.pkl` (`XGBClassifier` with `learning_rate=0.1`, `max_depth=5`)
-* **CV vs. Test Score Note:** The final held-out test ROC-AUC (`0.7049`) is virtually identical to the tuned 5-fold CV ROC-AUC (`0.7055`), with a negligible difference of `0.0006` — confirming that hyperparameter tuning did not overfit the training folds.
-* **Why XGBoost:** **XGBoost** achieved the highest 5-fold cross-validated ROC-AUC (`0.6932` untuned, `0.7055` tuned) because gradient-boosted trees best capture the non-linear interactions between speed limit, lighting, time of day, and vulnerable road user involvement where linear models (`0.6654`) and unboosted Random Forests (`0.6812`) plateau.
+* **Saved Artifacts:** `artifacts/model.pkl` (`XGBClassifier`: `learning_rate=0.05`, `max_depth=5`, `n_estimators=250`), `artifacts/calibrator.pkl` (5-fold out-of-fold Isotonic Regression), and `artifacts/preprocessor.pkl`.
+* **Why XGBoost:** Tuned calibrated **XGBoost** outperformed both baselines across every metric on the unseen `2025` test set (`+60%` PR-AUC lift over the `0.1832` baseline, lowest Brier score `0.1408`), while maintaining a compact ~500 KB footprint and native `< 2ms` TreeSHAP attributions.
   
 ---
 

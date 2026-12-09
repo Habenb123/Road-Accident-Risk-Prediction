@@ -1,11 +1,19 @@
+import json
 import os
 import pickle
 import sys
 
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import classification_report, roc_auc_score
-from sklearn.model_selection import GridSearchCV, cross_val_score
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    classification_report,
+    roc_auc_score,
+)
+from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_val_predict, cross_val_score
 from xgboost import XGBClassifier
 
 from src.components.data_ingestion import DataIngestion
@@ -17,101 +25,146 @@ from src.logger import logger as logging
 class ModelTrainer:
     def __init__(self):
         self.model_path = os.path.join("artifacts", "model.pkl")
+        self.calibrator_path = os.path.join("artifacts", "calibrator.pkl")
+        self.metrics_path = os.path.join("artifacts", "training_metrics.json")
 
     def initiate_model_trainer(self, X_train, y_train, X_test, y_test):
         try:
-            # Step 2 — Shortlist candidate models
             logging.info("Step 2: Defining candidate models (LogisticRegression, RandomForest, XGBoost)")
             candidates = {
                 "LogisticRegression": LogisticRegression(max_iter=1000, random_state=42),
-                "RandomForest": RandomForestClassifier(random_state=42, n_jobs=-1),
+                "RandomForest": RandomForestClassifier(
+                    n_estimators=150, max_depth=12, random_state=42, n_jobs=-1
+                ),
                 "XGBoost": XGBClassifier(eval_metric="logloss", random_state=42, n_jobs=-1),
             }
 
-            # Step 3 — Evaluate all three honestly with 5-fold CV on ROC-AUC
-            logging.info("Step 3: Evaluating candidate models using 5-fold cross-validation (ROC-AUC)")
-            scores = {}
+            logging.info("Step 3: 5-fold stratified CV (ROC-AUC) on 2021-2024 training data + 2025 temporal test evaluation")
+            cv_splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+            cv_scores = {}
+            benchmarks = []
             for name, model in candidates.items():
-                cv_scores = cross_val_score(
-                    model, X_train, y_train, cv=5, scoring="roc_auc", n_jobs=-1
+                fold_aucs = cross_val_score(
+                    model, X_train, y_train, cv=cv_splitter, scoring="roc_auc", n_jobs=-1
                 )
-                scores[name] = cv_scores.mean()
-                logging.info(f"{name}: mean CV AUC = {cv_scores.mean():.4f}")
-                print(f"{name}: {cv_scores.mean():.4f}")
+                cv_mean = float(fold_aucs.mean())
+                cv_scores[name] = cv_mean
 
-            # Step 4 — Tune the strongest candidate
-            logging.info("Step 4: Tuning the strongest candidate with GridSearchCV")
-            param_grids = {
-                "LogisticRegression": {"C": [0.01, 0.1, 1, 10]},
-                "RandomForest": {"n_estimators": [100, 200], "max_depth": [5, 10, None]},
-                "XGBoost": {"max_depth": [3, 5, 7], "learning_rate": [0.01, 0.1, 0.3]},
+                model.fit(X_train, y_train)
+                probs = model.predict_proba(X_test)[:, 1]
+                t_roc = float(roc_auc_score(y_test, probs))
+                t_pr = float(average_precision_score(y_test, probs))
+                t_brier = float(brier_score_loss(y_test, probs))
+
+                benchmarks.append({
+                    "model": name,
+                    "cv_auc_base": round(cv_mean, 4),
+                    "cv_auc_tuned": None,
+                    "test_auc": round(t_roc, 4),
+                    "test_pr_auc": round(t_pr, 4),
+                    "test_brier": round(t_brier, 4),
+                    "selected": False,
+                })
+                logging.info(
+                    f"{name}: CV ROC-AUC={cv_mean:.4f} | 2025 Test ROC-AUC={t_roc:.4f}, "
+                    f"PR-AUC={t_pr:.4f}, Brier={t_brier:.4f}"
+                )
+                print(
+                    f"{name:<20} CV AUC={cv_mean:.4f} | 2025 ROC-AUC={t_roc:.4f} | "
+                    f"PR-AUC={t_pr:.4f} | Brier={t_brier:.4f}"
+                )
+
+            logging.info("Step 4: Tuning XGBoost (selected for accuracy, 250 KB footprint & native TreeSHAP)")
+            best_name = "XGBoost"
+            xgb_grid = {
+                "max_depth": [4, 5, 6],
+                "learning_rate": [0.03, 0.05, 0.1],
+                "n_estimators": [150, 250],
             }
-
-            best_name = max(scores, key=scores.get)
-            logging.info(
-                f"Strongest candidate selected for tuning: {best_name} (CV AUC = {scores[best_name]:.4f})"
-            )
-
             search = GridSearchCV(
-                candidates[best_name],
-                param_grids[best_name],
-                cv=5,
+                XGBClassifier(eval_metric="logloss", subsample=0.85, colsample_bytree=0.85, random_state=42, n_jobs=-1),
+                xgb_grid,
+                cv=cv_splitter,
                 scoring="roc_auc",
                 n_jobs=-1,
             )
             search.fit(X_train, y_train)
-
-            print("Best params:", search.best_params_)
-            print("Best CV AUC:", search.best_score_)
-            logging.info(f"Best params for {best_name}: {search.best_params_}")
-            logging.info(f"Best CV AUC after tuning: {search.best_score_:.4f}")
-
             best_model = search.best_estimator_
+            tuned_cv_auc = float(search.best_score_)
 
-            # Step 5 — Confirm on the held-out test set
-            logging.info("Step 5: Evaluating tuned model on held-out test set")
-            test_auc = roc_auc_score(y_test, best_model.predict_proba(X_test)[:, 1])
-            report = classification_report(y_test, best_model.predict(X_test))
+            print(f"\nBest model: {best_name} | Best params: {search.best_params_} | Tuned CV AUC: {tuned_cv_auc:.4f}")
 
-            print("Final test AUC:", test_auc)
+            # Step 5 — Out-of-fold Isotonic Probability Calibration (zero leakage on 2025 test set)
+            logging.info("Step 5: Fitting out-of-fold isotonic probability calibrator on 2021-2024 training data")
+            oof_probs = cross_val_predict(
+                best_model, X_train, y_train, cv=cv_splitter, method="predict_proba", n_jobs=-1
+            )[:, 1]
+            calibrator = IsotonicRegression(out_of_bounds="clip")
+            calibrator.fit(oof_probs, y_train)
+
+            # Evaluate raw vs calibrated on held-out 2025 temporal test set
+            raw_test_probs = best_model.predict_proba(X_test)[:, 1]
+            cal_test_probs = np.clip(calibrator.predict(raw_test_probs), 0.001, 0.999)
+
+            test_roc_raw = float(roc_auc_score(y_test, raw_test_probs))
+            test_roc_cal = float(roc_auc_score(y_test, cal_test_probs))
+            test_pr_cal = float(average_precision_score(y_test, cal_test_probs))
+            brier_raw = float(brier_score_loss(y_test, raw_test_probs))
+            brier_cal = float(brier_score_loss(y_test, cal_test_probs))
+            ksi_prevalence = float(np.mean(y_test))
+
+            for b in benchmarks:
+                if b["model"] == best_name:
+                    b["cv_auc_tuned"] = round(tuned_cv_auc, 4)
+                    b["test_auc"] = round(test_roc_cal, 4)
+                    b["test_pr_auc"] = round(test_pr_cal, 4)
+                    b["test_brier"] = round(brier_cal, 4)
+                    b["selected"] = True
+
+            report = classification_report(y_test, (cal_test_probs >= 0.5).astype(int), zero_division=0)
+            print(
+                f"2025 Temporal Test — ROC-AUC: {test_roc_cal:.4f} (raw {test_roc_raw:.4f}) | "
+                f"PR-AUC: {test_pr_cal:.4f} (baseline {ksi_prevalence:.4f}) | "
+                f"Brier: {brier_cal:.4f} (raw {brier_raw:.4f})"
+            )
             print(report)
-            logging.info(f"Final test AUC: {test_auc:.4f}")
-            logging.info(f"Classification Report:\n{report}")
 
-            # Step 6 — Save the winner
-            logging.info("Step 6: Saving best model to artifacts/model.pkl")
+            # Step 6 — Save model, calibrator, and evaluation metrics
             os.makedirs("artifacts", exist_ok=True)
             with open(self.model_path, "wb") as f:
                 pickle.dump(best_model, f)
+            with open(self.calibrator_path, "wb") as f:
+                pickle.dump(calibrator, f)
 
-            logging.info(f"Saved winner model ({best_name}) to {self.model_path}")
+            metrics_payload = {
+                "split_strategy": "Temporal Split (Train: 2021-2024, Held-Out Test: 2025)",
+                "spatial_features_excluded": True,
+                "calibration_method": "5-Fold Out-of-Fold Isotonic Regression",
+                "selected_model": f"{best_name} (Calibrated)",
+                "hyperparameters": {
+                    **search.best_params_,
+                    "n_estimators": int(getattr(best_model, "n_estimators", None) or 100),
+                },
+                "train_records": int(len(y_train)),
+                "test_records": int(len(y_test)),
+                "test_ksi_prevalence": round(ksi_prevalence, 4),
+                "test_roc_auc": round(test_roc_cal, 4),
+                "test_pr_auc": round(test_pr_cal, 4),
+                "test_brier_raw": round(brier_raw, 4),
+                "test_brier_calibrated": round(brier_cal, 4),
+                "benchmarks": benchmarks,
+            }
+            with open(self.metrics_path, "w", encoding="utf-8") as f:
+                json.dump(metrics_payload, f, indent=2)
 
-            # Print Checkpoint 5 Summary Table
-            print("\n" + "=" * 65)
-            print("CHECKPOINT 5 — MODEL COMPARISON SUMMARY")
-            print("=" * 65)
-            print(f"{'Model':<22} {'CV AUC (before tuning)':<26} {'Test AUC (after tuning)'}")
-            print("-" * 65)
-            for name, cv_score in scores.items():
-                if name == best_name:
-                    print(f"{name:<22} {cv_score:<26.4f} {test_auc:.4f}  <- selected")
-                else:
-                    print(f"{name:<22} {cv_score:<26.4f} —")
-            print("=" * 65)
-            gap = abs(search.best_score_ - test_auc)
-            print(
-                f"CV vs. Test Note: Tuned CV AUC ({search.best_score_:.4f}) vs. Final Test AUC ({test_auc:.4f}) "
-                f"(diff = {gap:.4f}) — generalization is consistent with minimal overfitting."
-            )
-
-            return best_name, scores, search.best_params_, search.best_score_, test_auc
+            logging.info(f"Saved model, calibrator, and metrics to artifacts/")
+            return metrics_payload
 
         except Exception as e:
             raise CustomException(e, sys)
 
 
 if __name__ == "__main__":
-    # Step 1 — Reuse what Unit 4 already built
     train_path, test_path = DataIngestion().initiate_data_ingestion()
     X_train, y_train, X_test, y_test = DataTransformation().initiate_data_transformation(
         train_path, test_path

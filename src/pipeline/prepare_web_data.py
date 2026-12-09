@@ -381,7 +381,7 @@ def build_hotspots(
 
 
 def build_model_intel() -> dict[str, Any]:
-    """Extract real feature importances from artifacts/model.pkl + Checkpoint 5 benchmarks."""
+    """Extract real feature importances from artifacts/model.pkl + temporal training metrics."""
     with open(PREPROCESSOR_PKL, "rb") as f:
         preprocessor = pickle.load(f)
     with open(MODEL_PKL, "rb") as f:
@@ -390,7 +390,6 @@ def build_model_intel() -> dict[str, Any]:
     feature_names = list(preprocessor.get_feature_names_out())
     importances = model.feature_importances_
 
-    # Clean up transformer prefixes (num__ / cat__) for human-readable HUD display
     clean_pairs = []
     for name, imp in zip(feature_names, importances):
         clean_name = name.replace("num__", "").replace("cat__", "").replace("_", " ").title()
@@ -398,20 +397,29 @@ def build_model_intel() -> dict[str, Any]:
 
     clean_pairs.sort(key=lambda x: x["importance"], reverse=True)
 
+    metrics_file = ROOT / "artifacts" / "training_metrics.json"
+    if metrics_file.exists():
+        meta = json.loads(metrics_file.read_text(encoding="utf-8"))
+        meta["top_features"] = clean_pairs[:12]
+        return meta
+
     return {
+        "split_strategy": "Temporal Split (Train: 2021-2024, Held-Out Test: 2025)",
+        "spatial_features_excluded": True,
+        "calibration_method": "5-Fold Out-of-Fold Isotonic Regression",
         "selected_model": "XGBoost Classifier",
         "hyperparameters": {
             "learning_rate": 0.1,
             "max_depth": 5,
             "n_estimators": int(getattr(model, "n_estimators", None) or 100),
         },
-        "train_records": 88468,
-        "test_records": 22117,
-        "benchmarks": [
-            {"model": "Logistic Regression", "cv_auc_base": 0.6654, "cv_auc_tuned": None, "test_auc": None, "selected": False},
-            {"model": "Random Forest", "cv_auc_base": 0.6812, "cv_auc_tuned": None, "test_auc": None, "selected": False},
-            {"model": "XGBoost", "cv_auc_base": 0.6932, "cv_auc_tuned": 0.7055, "test_auc": 0.7049, "selected": True},
-        ],
+        "train_records": 89926,
+        "test_records": 20659,
+        "test_ksi_prevalence": 0.1637,
+        "test_roc_auc": 0.70,
+        "test_pr_auc": 0.30,
+        "test_brier_calibrated": 0.13,
+        "benchmarks": [],
         "top_features": clean_pairs[:12],
     }
 

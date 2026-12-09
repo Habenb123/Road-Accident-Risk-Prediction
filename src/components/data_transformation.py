@@ -61,6 +61,12 @@ class DataTransformation:
                 "second_road_number",
                 "trunk_road_flag",
                 "police_force",
+                # Drop raw GPS/OSGR coordinates so the severity model learns road,
+                # environmental, temporal & VRU drivers rather than memorizing locations
+                "latitude",
+                "longitude",
+                "location_easting_osgr",
+                "location_northing_osgr",
             ]
             drop_cols = [c for c in id_and_meta_cols if c in train_df.columns]
 

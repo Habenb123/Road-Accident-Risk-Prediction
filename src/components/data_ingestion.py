@@ -63,9 +63,18 @@ class DataIngestion:
             os.makedirs(os.path.dirname(self.raw_data_path), exist_ok=True)
             df.to_csv(self.raw_data_path, index=False, header=True)
 
-            logging.info("Splitting data into train and test sets")
-            train_set, test_set = train_test_split(
-                df, test_size=0.2, random_state=42, stratify=df["is_severe"]
+            logging.info("Applying temporal split: Train (2021-2024) vs. Future Holdout Test (2025)")
+            if "year" in df.columns and (df["year"] == 2025).any():
+                train_set = df[df["year"] <= 2024].copy()
+                test_set = df[df["year"] == 2025].copy()
+            else:
+                train_set, test_set = train_test_split(
+                    df, test_size=0.2, random_state=42, stratify=df["is_severe"]
+                )
+
+            logging.info(
+                f"Temporal split sizes — Train (2021-2024): {len(train_set):,}, "
+                f"Test (2025): {len(test_set):,}"
             )
 
             train_set.to_csv(self.train_data_path, index=False, header=True)

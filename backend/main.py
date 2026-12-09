@@ -97,6 +97,7 @@ app.add_middleware(
 class StateStore:
     preprocessor: Any = None
     model: Any = None
+    calibrator: Any = None
     feature_names: list[str] = []
     num_cols: list[str] = []
     cat_cols: list[str] = []
@@ -128,6 +129,10 @@ def load_resources() -> None:
         store.preprocessor = pickle.load(f)
     with open(ARTIFACTS_DIR / "model.pkl", "rb") as f:
         store.model = pickle.load(f)
+    cal_path = ARTIFACTS_DIR / "calibrator.pkl"
+    if cal_path.exists():
+        with open(cal_path, "rb") as f:
+            store.calibrator = pickle.load(f)
 
     store.num_cols = list(store.preprocessor.transformers_[0][2])
     store.cat_cols = list(store.preprocessor.transformers_[1][2])
@@ -190,10 +195,10 @@ def health_check():
     return HealthResponse(
         status="online",
         service="Road Risk Intelligence Platform",
-        version="2.0.0",
+        version="2.1.0",
         model_loaded=store.model is not None,
         total_records=store.summary.get("global", {}).get("total_collisions", 0),
-        test_roc_auc=0.7049,
+        test_roc_auc=float(store.model_intel.get("test_roc_auc", 0.70)),
     )
 
 
@@ -301,8 +306,12 @@ def predict_accident_risk(payload: AccidentRiskInput):
         df_in = pd.DataFrame([{c: row.get(c, np.nan) for c in ordered_cols}])
         X_trans = store.preprocessor.transform(df_in)
 
-        # XGBoost probability of severe/fatal collision
-        prob = float(store.model.predict_proba(X_trans)[0, 1])
+        # Calibrated conditional probability P(KSI | collision occurred)
+        raw_prob = float(store.model.predict_proba(X_trans)[0, 1])
+        if store.calibrator is not None:
+            prob = float(np.clip(store.calibrator.predict([raw_prob])[0], 0.005, 0.995))
+        else:
+            prob = raw_prob
         prob_rounded = round(prob, 4)
 
         baseline = 0.1637
